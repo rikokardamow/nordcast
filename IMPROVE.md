@@ -231,6 +231,8 @@ Effort is for the Sonnet implementer working only from this file. "Rights impact
 
 **Implement in this run: yes.** Small, factual, local.
 
+**Status (I-06).** Done, commit 0d3c71b. Checks: all groups 581 passed, 12 skipped; ruff check and format clean. README line 7 now says the rows are written to the database before the deadline with their hash, that the database clock refuses anything later, and that the daily file is written, hashed and OpenTimestamped after midnight, so the Bitcoin proof shows the rows existed by the next morning, the earlier hours resting on the row hashes and the database clock; the rest of the paragraph is as it was. `stamp.py` no longer says the repo is private (its first line, which said the proof showed a call existed "before the release", now says "by the time their file was stamped"); `docs/README.md` says sans-serif; `scorecard.footer(rows, now)` is written by `jobs/scorecard.py` inside the markers (visible at the owner's next job run; note this makes the README change on each run day even when no call was scored); `house_style.json` is the starter's section 7.4 content and `tests/test_house_style_json.py` checks it against `paper_style.py` (not edited) and that teal and brick stay scored-result colours. `tests/test_public_claims.py` pins the three corrected claims. The workflow files were not touched (I-16 stays parked).
+
 ### I-08 Chain the daily files so the record is append-only across days
 
 **Problem.** Each day's file is hashed and stamped on its own; nothing ties day N to day N−1, so a day could be dropped or a file replaced whole without a hash elsewhere changing (desk-core's ledger hashes each line with the previous one; `stamp.py` docstring admits the limit).
