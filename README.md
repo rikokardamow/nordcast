@@ -62,7 +62,7 @@ uv run --all-groups pytest
 
 - `src/nordcast/` is the code: data sources, the schedule, freezing, scoring, the scorecard, backups.
 - `jobs/` has one script per scheduled step and `ops/` the launchd agents that call them.
-- `forecasts/frozen/` holds every frozen forecast with its hash and timestamp proof.
+- `forecasts/frozen/` holds every frozen forecast with its hash and timestamp proof. Run `uv run python jobs/verify_record.py` to recompute every hash and check the proofs offline.
 - `notes/` is the working record: the plan, the pre-registration, the data register, model cards and the incident log. `docs/README.md` explains how they fit together.
 - `replay/` has the rehearsal rounds, `tests/` the tests, `supabase/migrations/` the schema.
 - `notebooks/` has the notebooks behind the charts; [notebooks/README.md](notebooks/README.md) shows the model, position, P&L and risk charts.
