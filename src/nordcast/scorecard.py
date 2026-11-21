@@ -1,17 +1,24 @@
 """The readme's scorecard, computed from the scored record.
 
-One line per horizon for the headline and for each challenger. The three
-skill columns are the pre-registered statistics (notes/preregistration.md,
-with amendment 1): pinball against persistence, Brier against persistence,
-and Brier against direction_climatology. Each is, per ISP, d = loss(bar) -
-loss(method), averaged per Copenhagen day, and the mean daily d with a
-day-block bootstrap 90 % interval (10,000 draws, seed 20261029). A
-challenger's missing call is filled with persistence's loss, against either
-bar, so a miss never helps it. Positive is better than the bar.
+One line per horizon for the headline and for each challenger. The skill
+columns are the pre-registered statistics (notes/preregistration.md, with
+amendment 1): pinball against persistence, pinball against persistence_ar1
+(the second condition), Brier against persistence, and Brier against
+direction_climatology. Each is, per ISP, d = loss(bar) - loss(method),
+averaged per Copenhagen day, and the mean daily d with a day-block bootstrap
+90 % interval (10,000 draws, seed 20261029). A challenger's missing call is
+filled with persistence's loss, against any bar, so a miss never helps it.
+Positive is better than the bar.
+
+Reported beside the bootstrap, never as the test: a Diebold-Mariano p-value
+for the pinball difference against persistence (`dm`) and a Kupiec p-value for
+the q10-q90 coverage against its 80 % level (`kupiec`). The pass rule is the
+bootstrap interval, as pre-registered.
 
 Standard library only, so it runs in the plain job environment.
 """
 
+import math
 import random
 import re
 from collections import defaultdict
@@ -62,9 +69,75 @@ def skill(bar, method, fill=None):
     return bootstrap([sum(v) / len(v) for _, v in sorted(by_day.items())])
 
 
+def dm(d, lags=None):
+    """Diebold-Mariano test of equal expected loss. `d` is the per-ISP loss
+    difference in ISP order (bar - method; positive favours the method).
+    Returns (statistic, two-sided p), or None when there is no variation or
+    too little data: fewer than 10 differences with the default lags, or no
+    more than `lags + 1` with lags given.
+
+    The variance of the mean is the Bartlett-weighted (Newey-West) long-run
+    variance of d over n, with `lags` defaulting to int(4 (n/100)^(2/9)). The
+    p-value is from the normal distribution with no small-sample correction,
+    which is close to the exact one at the hundreds of ISPs a day gives.
+    Consecutive ISPs are treated as adjacent even across a day with no calls."""
+    n = len(d)
+    if lags is None:
+        if n < 10:
+            return None
+        lags = int(4 * (n / 100) ** (2 / 9))
+    elif n <= lags + 1:
+        return None
+    mean = sum(d) / n
+    dev = [x - mean for x in d]
+    gamma = [sum(dev[t] * dev[t - k] for t in range(k, n)) / n for k in range(lags + 1)]
+    long_run = gamma[0] + 2 * sum(
+        (1 - k / (lags + 1)) * gamma[k] for k in range(1, lags + 1)
+    )
+    if long_run <= 1e-12 * max(1.0, mean * mean):
+        return None
+    stat = mean / math.sqrt(long_run / n)
+    return stat, math.erfc(abs(stat) / math.sqrt(2))
+
+
+def kupiec(inside, level=0.8):
+    """Kupiec's unconditional-coverage likelihood-ratio test: do `inside`
+    (True when the actual fell inside the band) occur at the band's nominal
+    `level`? Returns (LR, p) with p from chi-square, one degree of freedom,
+    or None for fewer than 10 bands."""
+    n = len(inside)
+    if n < 10:
+        return None
+    x = sum(bool(i) for i in inside)
+
+    def term(count, observed, expected):
+        return 0.0 if count == 0 else count * math.log(observed / expected)
+
+    lr = 2 * (term(x, x / n, level) + term(n - x, (n - x) / n, 1 - level))
+    lr = 0.0 if abs(lr) < 1e-9 else lr  # rounding at a perfect fit
+    return lr, math.erfc(math.sqrt(lr / 2))
+
+
+def _dm_series(bar, method):
+    """Per-ISP differences, in ISP order, over the ISPs the bar scored. A
+    missing call takes the bar's loss, as `skill` does."""
+    return [
+        float(bar[i]) - float(method[i] if method.get(i) is not None else bar[i])
+        for i in sorted(bar)
+        if bar[i] is not None
+    ]
+
+
+def _p(test):
+    return None if test is None else test[1]
+
+
 def lines(rows, due):
-    """rows: QUERY's rows. due: {horizon: calls due so far}. -> table dicts."""
+    """rows: QUERY's rows. due: {(source_kind, method, horizon): calls due so
+    far} (each method counts from its own first call), or {horizon: n} for one
+    count shared by every method. -> table dicts."""
     calls = defaultdict(dict)  # (h, label) -> {isp: row}
+    keys = {}
     for isp, h, kind, method, pinball, brier, hit, covered in rows:
         if kind == "model":
             label = "headline"
@@ -72,34 +145,43 @@ def lines(rows, due):
             label = f"{method} (challenger)"
         elif method == "persistence":
             label = "bar"
+        elif method == "persistence_ar1":
+            label = "ar1"
         elif method == "direction_climatology":
             label = "climatology"
         else:
             continue
         calls[(h, label)][isp] = (pinball, brier, hit, covered)
+        keys[label] = (kind, method)
     out = []
     for h in HORIZONS:
         pers = calls.get((h, "bar"), {})
         bar = {isp: v[0] for isp, v in pers.items()}
         bar_brier = {isp: v[1] for isp, v in pers.items()}
+        ar1 = {isp: v[0] for isp, v in calls.get((h, "ar1"), {}).items()}
         clim = {isp: v[1] for isp, v in calls.get((h, "climatology"), {}).items()}
         for (hh, label), got in sorted(calls.items()):
-            if hh != h or label in ("bar", "climatology"):
+            if hh != h or label in ("bar", "ar1", "climatology"):
                 continue
+            pinball = {i: v[0] for i, v in got.items()}
             brier = {i: v[1] for i, v in got.items()}
             hits = [v[2] for v in got.values() if v[2] is not None]
             cov = [v[3] for v in got.values() if v[3] is not None]
+            n_due = due.get((*keys[label], h), due.get(h))
             out.append(
                 {
                     "horizon": h,
                     "method": label,
                     "calls": len(got),
                     "direction_hit": sum(hits) / len(hits) if hits else None,
-                    "skill": skill(bar, {i: v[0] for i, v in got.items()}),
+                    "skill": skill(bar, pinball),
+                    "dm_p": _p(dm(_dm_series(bar, pinball))),
+                    "pinball_vs_ar1": skill(ar1, pinball, fill=bar),
                     "brier_vs_persistence": skill(bar_brier, brier),
                     "brier_vs_climatology": skill(clim, brier, fill=bar_brier),
                     "coverage": sum(cov) / len(cov) if cov else None,
-                    "on_time": len(got) / due[h] if due.get(h) else None,
+                    "coverage_p": _p(kupiec([bool(c) for c in cov])),
+                    "on_time": len(got) / n_due if n_due else None,
                     "since": min(got).astimezone(COPENHAGEN).date(),
                 }
             )
@@ -118,20 +200,32 @@ def _brier(s):
     return "–" if s is None else f"{s[0]:+.3f} ({s[1]:+.3f} to {s[2]:+.3f})"
 
 
+def _pvalue(p):
+    if p is None:
+        return "–"
+    return "p<0.001" if p < 0.001 else f"p={p:.2f}" if p >= 0.005 else f"p={p:.3f}"
+
+
 def markdown(table):
     head = (
         "| horizon | method | calls | direction hit | pinball vs persistence"
-        " (90 % CI) | Brier vs persistence | Brier vs climatology"
-        " | coverage q10–q90 | on-time | live since |\n"
-        "|---|---|---|---|---|---|---|---|---|---|\n"
+        " (90 % CI; DM p) | pinball vs ar(1) (90 % CI) | Brier vs persistence"
+        " | Brier vs climatology | coverage q10–q90 (Kupiec p) | on-time"
+        " | live since |\n"
+        "|---|---|---|---|---|---|---|---|---|---|---|\n"
     )
     if not table:
-        return head + "| – | no scored calls yet | – | – | – | – | – | – | – | – |\n"
+        return (
+            head + "| – | no scored calls yet | – | – | – | – | – | – | – | – | – |\n"
+        )
     return head + "".join(
         f"| {r['horizon']} min | {r['method']} | {r['calls']:,} |"
-        f" {_pct(r['direction_hit'])} | {_skill(r['skill'])} |"
+        f" {_pct(r['direction_hit'])} |"
+        f" {_skill(r['skill'])}; {_pvalue(r['dm_p'])} |"
+        f" {_skill(r['pinball_vs_ar1'])} |"
         f" {_brier(r['brier_vs_persistence'])} | {_brier(r['brier_vs_climatology'])} |"
-        f" {_pct(r['coverage'])} | {_pct(r['on_time'])} | {r['since']:%-d %b %Y} |\n"
+        f" {_pct(r['coverage'])}; {_pvalue(r['coverage_p'])} |"
+        f" {_pct(r['on_time'])} | {r['since']:%-d %b %Y} |\n"
         for r in table
     )
 
@@ -144,11 +238,13 @@ def replace(readme, table_md):
     return pattern.sub(lambda _: f"{START}\n{table_md}{END}", readme)
 
 
-def due_since(conn, now):
-    """{horizon: calls whose freeze window has passed since the first freeze}."""
+def due_since(conn, now, source_kind="model", method="model"):
+    """{horizon: calls whose freeze window has passed since this method's own
+    first freeze}. The headline starts 28 Oct; a challenger starts when it did."""
     first = conn.execute(
         "select min(r.period_end) from forecast f join release r using (release_id)"
-        " where f.source_kind = 'model'"
+        " where f.source_kind = %s and f.method = %s",
+        (source_kind, method),
     ).fetchone()[0]
     if first is None:
         return {}

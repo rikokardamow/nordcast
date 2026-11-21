@@ -72,3 +72,144 @@ def test_a_missed_call_takes_persistence_against_climatology_too():
     # one call made (0.5), one missed: filled with persistence's 1.0, not clim's
     got = scorecard.skill(clim, {T0: 0.5}, fill=pers)
     assert got[0] == pytest.approx((0.1 - 0.4) / 2)
+
+
+# --- the second pre-registered condition, Diebold-Mariano, Kupiec ---------------
+
+
+def test_dm_hand_worked():
+    # d = [2, 0, 2, 0]: mean 1, deviations [1, -1, 1, -1], gamma_0 = 4/4 = 1.
+    # No lags: variance of the mean = 1/4, statistic 1 / 0.5 = 2.0,
+    # two-sided normal p = erfc(2 / sqrt 2) = 0.0455.
+    stat, p = scorecard.dm([2, 0, 2, 0], lags=0)
+    assert stat == pytest.approx(2.0)
+    assert p == pytest.approx(0.0455, rel=1e-3)
+    # One lag: gamma_1 = (-1 - 1 - 1) / 4 = -0.75, Bartlett weight 1 - 1/2 = 0.5,
+    # long-run variance 1 + 2 * 0.5 * -0.75 = 0.25, variance of the mean 0.0625,
+    # statistic 1 / 0.25 = 4.0, p = erfc(4 / sqrt 2) = 6.3e-5.
+    stat, p = scorecard.dm([2, 0, 2, 0], lags=1)
+    assert stat == pytest.approx(4.0)
+    assert p == pytest.approx(6.3e-5, rel=1e-2)
+    assert scorecard.dm([1] * 10) is None  # no variation
+    assert scorecard.dm([1, 2]) is None  # too few for the default lags
+    assert scorecard.dm([2, 0], lags=1) is None  # no more than lags + 1
+
+
+def test_dm_p_value_for_a_known_statistic():
+    # z = 1.96 is the textbook two-sided 5 % point: erfc(1.96 / sqrt 2) = 0.04999579.
+    import math
+
+    assert math.erfc(1.96 / math.sqrt(2)) == pytest.approx(0.05, abs=1e-4)
+
+
+def test_dm_matches_statsmodels_newey_west():
+    pytest.importorskip("numpy")
+    import numpy as np
+    from statsmodels.api import OLS
+    from statsmodels.stats.sandwich_covariance import cov_hac
+
+    rng = np.random.default_rng(7)
+    noise = rng.normal(size=300)
+    d = 0.15 + noise + 0.5 * np.roll(noise, 1)  # autocorrelated, positive mean
+    for lags in (0, 2, 6):
+        res = OLS(d, np.ones(len(d))).fit()
+        se = float(np.sqrt(cov_hac(res, nlags=lags, use_correction=False)[0, 0]))
+        stat, _ = scorecard.dm(list(d), lags=lags)
+        assert stat == pytest.approx(d.mean() / se, rel=1e-9)
+
+
+def test_kupiec_hand_worked():
+    # 80 of 100 inside at the 80 % level is the null itself: LR 0, p 1.
+    lr, p = scorecard.kupiec([True] * 80 + [False] * 20)
+    assert lr == 0.0 and p == 1.0
+    # 95 of 100: LR = 2 [95 ln(0.95/0.80) + 5 ln(0.05/0.20)]
+    #               = 2 [16.3258 - 6.9315] = 18.79; chi-square(1) p = 1.5e-5.
+    lr, p = scorecard.kupiec([True] * 95 + [False] * 5)
+    assert lr == pytest.approx(18.79, abs=0.01)
+    assert p < 1e-4
+    # 72 of 100: LR = 2 [72 ln 0.9 + 28 ln 1.4] = 3.6705, p = 0.0554.
+    lr, p = scorecard.kupiec([True] * 72 + [False] * 28)
+    assert lr == pytest.approx(3.6705, abs=1e-3)
+    assert p == pytest.approx(0.0554, abs=5e-4)
+    assert scorecard.kupiec([True] * 100)[1] < 1e-9  # an all-inside band is rejected
+    assert scorecard.kupiec([True] * 5) is None
+
+
+def test_kupiec_matches_scipy_chi_square():
+    stats = pytest.importorskip("scipy.stats")
+    for x in (60, 72, 85, 95):
+        lr, p = scorecard.kupiec([True] * x + [False] * (100 - x))
+        assert p == pytest.approx(float(stats.chi2.sf(lr, 1)), rel=1e-9)
+
+
+def test_pinball_vs_ar1_fills_a_missed_call_with_persistence():
+    isps = [T0, T0 + ISP, T0 + 2 * ISP]
+    rows = []
+    for isp in isps:
+        rows += [
+            (isp, 15, "baseline", "persistence", 11.0, 0.5, True, True),
+            (isp, 15, "baseline", "persistence_ar1", 10.0, 0.5, True, True),
+        ]
+    rows += [
+        (isps[0], 15, "challenger", "lightgbm_v1", 8.0, 0.4, True, True),
+        (isps[1], 15, "challenger", "lightgbm_v1", 12.0, 0.4, True, True),
+    ]  # the third call is missing
+    (c,) = [r for r in scorecard.lines(rows, {15: 3}) if "challenger" in r["method"]]
+    # d = ar1 - challenger = [2, -2], and the miss takes persistence's 11: 10 - 11 = -1.
+    # The one Copenhagen day averages to -1/3.
+    assert c["pinball_vs_ar1"] == pytest.approx((-1 / 3, -1 / 3, -1 / 3), abs=1e-3)
+    assert c["skill"][0] == pytest.approx((3 - 1 + 0) / 3)  # against persistence
+
+
+def test_the_ar1_bar_is_not_a_line_of_its_own():
+    rows = []
+    for k in range(4):
+        isp = T0 + k * ISP
+        rows += [
+            (isp, 15, "baseline", "persistence", 10.0, 0.5, True, True),
+            (isp, 15, "baseline", "persistence_ar1", 9.0, 0.5, True, True),
+            (isp, 15, "model", "model", 10.0, 0.5, True, True),
+        ]
+    table = scorecard.lines(rows, {15: 4})
+    assert [r["method"] for r in table] == ["headline"]
+    # The headline is persistence: vs the bar it is 0, vs ar(1) it is 9 - 10 = -1.
+    assert table[0]["skill"][0] == 0
+    assert table[0]["pinball_vs_ar1"][0] == pytest.approx(-1.0)
+
+
+def test_on_time_uses_the_methods_own_start():
+    rows = []
+    for k in range(5):
+        isp = T0 + k * ISP
+        rows += [
+            (isp, 15, "model", "model", 10.0, 0.5, True, True),
+            (isp, 15, "baseline", "persistence", 10.0, 0.5, True, True),
+            (isp, 15, "challenger", "lightgbm_v1", 9.0, 0.4, True, True),
+        ]
+    due = {("model", "model", 15): 10, ("challenger", "lightgbm_v1", 15): 5}
+    by = {r["method"]: r for r in scorecard.lines(rows, due)}
+    assert by["headline"]["on_time"] == 0.5
+    assert by["lightgbm_v1 (challenger)"]["on_time"] == 1.0
+
+
+def test_dm_and_coverage_p_are_in_the_lines_and_the_table():
+    rows = []
+    for k in range(120):
+        isp = T0 + k * ISP
+        rows += [
+            (isp, 15, "baseline", "persistence", 10.0 + k % 3, 0.5, True, True),
+            (isp, 15, "challenger", "lightgbm_v1", 8.0 + k % 5, 0.4, True, k % 5 != 0),
+        ]
+    (c,) = scorecard.lines(rows, {15: 120})
+    assert 0 < c["dm_p"] < 1
+    assert c["coverage"] == pytest.approx(0.8)
+    assert c["coverage_p"] == pytest.approx(1.0)  # exactly the nominal 80 %
+    md = scorecard.markdown([c])
+    assert "pinball vs ar(1)" in md and "Kupiec p" in md and "DM p" in md
+    assert "p=1.00" in md
+
+
+def test_p_values_are_formatted_in_the_table():
+    assert scorecard._pvalue(0.0455) == "p=0.05"
+    assert scorecard._pvalue(0.0004) == "p<0.001"
+    assert scorecard._pvalue(None) == "–"

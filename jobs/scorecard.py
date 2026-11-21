@@ -18,7 +18,12 @@ README = Path("README.md")
 now = datetime.now(UTC)
 with psycopg.connect(DB_URL) as conn:
     rows = conn.execute(scorecard.QUERY).fetchall()
-    table = scorecard.lines(rows, scorecard.due_since(conn, now))
+    # Each method's on-time share counts from its own first call.
+    due = {}
+    for kind, method in sorted({(r[2], r[3]) for r in rows}):
+        for h, n in scorecard.due_since(conn, now, kind, method).items():
+            due[(kind, method, h)] = n
+    table = scorecard.lines(rows, due)
 old = README.read_text()
 new = scorecard.replace(old, scorecard.markdown(table))
 if new != old:
