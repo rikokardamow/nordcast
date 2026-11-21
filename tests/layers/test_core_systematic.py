@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import warnings
 
+import pytest
+
+pytest.importorskip("numpy")
+pytest.importorskip("pandas")
+
 import numpy as np
 import pandas as pd
-import pytest
 
 from nordcast.layers.systematic import (
     apply_guardrails,

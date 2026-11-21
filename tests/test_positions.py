@@ -1,8 +1,12 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
+pytest.importorskip("numpy")
+pytest.importorskip("pandas")
+
 import numpy as np
 import pandas as pd
-import pytest
 
 from nordcast import positions
 

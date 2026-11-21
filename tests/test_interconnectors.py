@@ -13,6 +13,8 @@ import pytest
 
 from nordcast.sources import energinet
 
+pytestmark = pytest.mark.network
+
 WEEK = {"start": "2026-10-01T00:00", "end": "2026-10-08T00:00"}
 BORDERS = {
     "de": "ExchangeGE_MWh",

@@ -1,8 +1,11 @@
 """L3 risk. The acceptance numbers are spec 22's (supply-or-demand)."""
 
+import pytest
+
+pytest.importorskip("numpy")
+pytest.importorskip("pandas")
 import numpy as np
 import pandas as pd
-import pytest
 
 from nordcast import risk
 

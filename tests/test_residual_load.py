@@ -42,6 +42,7 @@ def test_isp_value_adds_imports_and_thermal_only():
     assert energinet.isp_values(spec, records) == {isp: 300.0}  # wind not in it
 
 
+@pytest.mark.network
 def test_residual_load_matches_settlement_hourly():
     spec = energinet.SERIES[SID]
     per_hour = defaultdict(list)

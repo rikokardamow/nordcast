@@ -5,11 +5,14 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-import numpy as np
-import pandas as pd
 import pytest
 
 pytest.importorskip("matplotlib")
+pytest.importorskip("numpy")
+pytest.importorskip("pandas")
+import numpy as np
+import pandas as pd
+
 from nordcast import paper_style as ps
 from nordcast.figure_utils import label_offsets
 

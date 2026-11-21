@@ -51,8 +51,10 @@ ops/start_stack.sh                          # Colima and Supabase; Postgres on p
 uv run python jobs/pull_live.py             # load the latest feeds
 uv run --group models python jobs/freeze.py # freeze whatever is due
 uv run python jobs/score.py                 # score whatever has an outcome
-uv run pytest
+uv run --all-groups pytest
 ```
+
+`uv run pytest` alone runs the core suite and skips the model and chart tests. The suite makes no network call; `--network` adds the checks against the live Energi Data Service.
 
 `ops/install.sh` sets up four launchd agents: an archive job every minute, the forecasting jobs every minute, the database stack at login, and a watchdog that reloads any of them launchd has lost. The two charts above are rebuilt by the scripts in `notebooks/`; the command is in each docstring.
 

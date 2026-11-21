@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from datetime import date
 
-import pandas as pd
 import pytest
+
+pytest.importorskip("pandas")
+
+import pandas as pd
 
 from nordcast.layers.curve import nymex_expiry, roll_dates_from_calendar
 

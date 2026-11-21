@@ -8,6 +8,8 @@ instead of the record. Skips only when the API can't be reached.
 import httpx
 import pytest
 
+pytestmark = pytest.mark.network
+
 WEEK = {"start": "2026-10-19T00:00", "end": "2026-10-26T00:00"}
 
 

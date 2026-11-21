@@ -20,6 +20,8 @@ import pytest
 
 from nordcast.sources import energinet
 
+pytestmark = pytest.mark.network
+
 PINNED = Path(__file__).parent / "data" / "eds-definitions.json"
 FIELDS = ("dataType", "unit", "description", "comment")
 

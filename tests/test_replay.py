@@ -1,6 +1,9 @@
 import itertools
 from datetime import timedelta
 
+import pytest
+
+pytest.importorskip("pandas")
 import pandas as pd
 
 from nordcast import replay

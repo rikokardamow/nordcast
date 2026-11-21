@@ -1,4 +1,6 @@
+import ipaddress
 import os
+import socket
 from datetime import date
 from pathlib import Path
 
@@ -64,3 +66,64 @@ recorder = vcr.VCR(
     record_mode="once",
     decode_compressed_response=True,
 )
+
+
+# --- Offline by default -------------------------------------------------------
+# The suite makes no network call. Tests that need the live Energi Data Service
+# carry @pytest.mark.network and run only with `pytest --network` (the hourly
+# check in ops/run_jobs.sh does that). A guard refuses any other connection
+# beyond this machine, so a test that quietly reaches out fails by name.
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--network",
+        action="store_true",
+        default=False,
+        help="also run the tests that call the live Energi Data Service",
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--network"):
+        return
+    skip = pytest.mark.skip(reason="needs --network (live Energi Data Service call)")
+    for item in items:
+        if "network" in item.keywords:
+            item.add_marker(skip)
+
+
+def _is_local(host) -> bool:
+    if isinstance(host, bytes):
+        host = host.decode()
+    if host in (None, "", "localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+@pytest.fixture(autouse=True)
+def _no_network(request, monkeypatch):
+    """Refuse connections beyond this machine unless the test is marked network
+    and --network was given. The local database on 127.0.0.1 is allowed."""
+    if request.config.getoption("--network") and request.node.get_closest_marker(
+        "network"
+    ):
+        return
+    real_connect = socket.socket.connect
+    real_getaddrinfo = socket.getaddrinfo
+
+    def connect(self, address):
+        if isinstance(address, tuple) and not _is_local(address[0]):
+            raise RuntimeError(f"offline suite: refused connection to {address[0]}")
+        return real_connect(self, address)
+
+    def getaddrinfo(host, *args, **kwargs):
+        if not _is_local(host):
+            raise RuntimeError(f"offline suite: refused name lookup for {host}")
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)

@@ -57,3 +57,8 @@ extend-exclude = [
     "tests/test_export_paper_figures.py",
     "docs/FIGURES.md",
 ]
+
+[tool.pytest.ini_options]
+markers = [
+    "network: calls the live Energi Data Service; needs --network",
+]

@@ -53,7 +53,7 @@ if [[ $(date -u +%M) == 05 ]]; then
   uv run --quiet python -c 'from nordcast import backup; backup.run("hourly")'
   # Energinet's column definitions and sign against the pins; a change reaches
   # the log and the screen. Exit 0 when unchanged or unreachable.
-  if ! uv run --quiet pytest -q tests/test_eds_definitions.py tests/test_sign_convention.py >/dev/null 2>&1; then
+  if ! uv run --quiet pytest -q --network tests/test_eds_definitions.py tests/test_sign_convention.py >/dev/null 2>&1; then
     echo "$(stamp) EDS definitions or sign changed: see tests/test_eds_definitions.py, tests/test_sign_convention.py"
     osascript -e 'display notification "Energinet changed a column definition or sign" with title "nordcast"'
   fi
