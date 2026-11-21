@@ -25,7 +25,9 @@ with psycopg.connect(DB_URL) as conn:
             due[(kind, method, h)] = n
     table = scorecard.lines(rows, due)
 old = README.read_text()
-new = scorecard.replace(old, scorecard.markdown(table))
+new = scorecard.replace(
+    old, scorecard.markdown(table) + "\n" + scorecard.footer(rows, now) + "\n"
+)
 if new != old:
     README.write_text(new)
     msg = f"Scorecard {now:%Y-%m-%d}"

@@ -230,6 +230,16 @@ def markdown(table):
     )
 
 
+def footer(rows, now):
+    """The line under the table that says how fresh it is: the last scored ISP
+    (Copenhagen time) and the day the table was generated."""
+    generated = f"Table generated {now:%-d %b %Y}."
+    if not rows:
+        return f"No scored calls yet. {generated}"
+    last = max(r[0] for r in rows).astimezone(COPENHAGEN)
+    return f"Last scored call: {last:%-d %b %Y %H:%M} Copenhagen time. {generated}"
+
+
 def replace(readme, table_md):
     """The readme with the text between the markers swapped for `table_md`."""
     pattern = re.compile(re.escape(START) + r".*?" + re.escape(END), re.DOTALL)

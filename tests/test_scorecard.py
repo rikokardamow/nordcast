@@ -213,3 +213,30 @@ def test_p_values_are_formatted_in_the_table():
     assert scorecard._pvalue(0.0455) == "p=0.05"
     assert scorecard._pvalue(0.0004) == "p<0.001"
     assert scorecard._pvalue(None) == "–"
+
+
+def test_footer_says_how_fresh_the_table_is():
+    now = datetime(2026, 11, 22, 9, 30, tzinfo=UTC)
+    assert (
+        scorecard.footer([], now) == "No scored calls yet. Table generated 22 Nov 2026."
+    )
+    rows = [
+        (T0, 15, "model", "model", 10.0, 0.5, True, True),
+        (T0 + 5 * ISP, 15, "model", "model", 10.0, 0.5, True, True),
+    ]
+    # T0 + 75 min = 01:15 UTC on 2 Nov 2026, which is 02:15 in Copenhagen (UTC+1)
+    assert scorecard.footer(rows, now) == (
+        "Last scored call: 2 Nov 2026 02:15 Copenhagen time. Table generated 22 Nov 2026."
+    )
+
+
+def test_the_footer_sits_inside_the_markers():
+    readme = f"top\n{scorecard.START}\nold\n{scorecard.END}\nbottom\n"
+    block = scorecard.markdown([]) + "\n" + scorecard.footer([], T0) + "\n"
+    out = scorecard.replace(readme, block)
+    assert "No scored calls yet. Table generated 2 Nov 2026." in out
+    assert (
+        out.index(scorecard.START)
+        < out.index("Table generated")
+        < out.index(scorecard.END)
+    )

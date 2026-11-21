@@ -1,0 +1,14 @@
+{
+  "font": "Helvetica Neue, Helvetica, Arial, sans-serif",
+  "tokens": {
+    "bg": "#FFFFFF", "surface": "#F5F7FA", "border": "#DCE3EC",
+    "text": "#333333", "text_ticks": "#4D4D4D", "text_muted": "#808080",
+    "rule": "#B3B3B3", "grid": "#E5E5E5", "accent": "#1F5FBF",
+    "state_hit": "#16707A", "state_miss": "#B23A2C",
+    "state_frozen": "#5E6B7D", "state_stale": "#8A5A00",
+    "series_1": "#0F2A4A", "series_2": "#1F5FBF", "series_3": "#7D8996"
+  },
+  "palette": ["#0F2A4A", "#1F5FBF", "#7D8996", "#E69F00", "#56B4E9", "#CC79A7"],
+  "yellow_filled_only": "#F0E442",
+  "diverging": ["#1F5FBF", "#8FB3E6", "#FFFFFF", "#D9B98C", "#8A5A00"]
+}

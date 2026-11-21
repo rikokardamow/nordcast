@@ -1,7 +1,10 @@
-"""Independent proof that a frozen call existed before the release.
+"""Independent proof that a day's frozen calls existed by the time their file was stamped.
 
-The repo is private and git commit times can be set to anything, so each
-frozen file is also stamped with OpenTimestamps (https://opentimestamps.org).
+The file is written and stamped after midnight Copenhagen time, so this shows
+the rows existed by the morning after; the per-row hashes and the database
+clock cover the time before each deadline. Git commit times can be set to
+anything, so each frozen file is stamped with OpenTimestamps
+(https://opentimestamps.org).
 The public calendars take the file's hash at once and anchor it in a Bitcoin
 block within a few hours. The .ots proof next to the file lets anyone check
 that, without trusting this project, GitHub or the calendars.
