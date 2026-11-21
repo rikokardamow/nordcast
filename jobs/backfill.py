@@ -11,6 +11,11 @@ skips a row that repeats the newest vintage, so a re-run adds 0 rows.
 Long 5-min and forecast datasets (from 2015 and 2019) start at FLOOR: the
 model trains from 1 Oct 2025 and the oldest regime that matters starts
 4 Mar 2025. Pass --from to go further back.
+
+Estimated rows are refused from the record's first day (28 Oct 2026, see
+nordcast.score.RECORD_START): a first print there must come from the live
+loader, and a reconstruction fetched later would score as a revision. A run
+that reaches that day stops with a message; --allow-live-window overrides.
 """
 
 import argparse
@@ -27,6 +32,7 @@ import pyarrow.parquet as pq
 
 from nordcast import store
 from nordcast.runlog import logged
+from nordcast.score import RECORD_START
 from nordcast.sources import energinet, esett
 
 LOCAL_DB = "postgresql://postgres:postgres@127.0.0.1:44332/postgres"
@@ -80,7 +86,26 @@ def write_inception(starts, today, path=Path("notes/inception.md")):
     path.write_text("\n".join(lines) + "\n")
 
 
-def backfill(conn, today, floor=FLOOR):
+def load(conn, observations, allow_live_window=False):
+    """Insert estimated vintages, returning how many were new. Refuses any row
+    for an ISP from the record's first day on: those first prints belong to the
+    live loader, and a reconstruction fetched later would score as a revision."""
+    live = [
+        o
+        for o in observations
+        if o["vintage_quality"] == "estimated" and o["observed_for"] >= RECORD_START
+    ]
+    if live and not allow_live_window:
+        raise ValueError(
+            f"{len(live)} estimated rows for {min(o['observed_for'] for o in live):%Y-%m-%d %H:%M}"
+            f" or later, inside the live record (from {RECORD_START:%Y-%m-%d}); the"
+            " first print there must come from the live loader. Pass"
+            " --allow-live-window to load them anyway."
+        )
+    return store.insert_observations(conn, observations)
+
+
+def backfill(conn, today, floor=FLOOR, allow_live_window=False):
     starts, counts = {}, {}
     for dataset in energinet.DATASETS:
         first = inception(dataset)
@@ -95,7 +120,7 @@ def backfill(conn, today, floor=FLOOR):
             )  # fmt: skip
             rows = [r for r in rows if "_empty" not in r]
             obs = energinet.to_observations(dataset, rows)
-            added = store.insert_observations(conn, obs)
+            added = load(conn, obs, allow_live_window)
             conn.commit()
             counts[dataset] = counts.get(dataset, 0) + added
             print(f"{dataset} {month:%Y-%m}: {len(rows)} rows, +{added} observations")
@@ -106,7 +131,7 @@ def backfill(conn, today, floor=FLOOR):
             lambda m=month, n=nxt: esett.fetch(_utc(m), _utc(n)),
         )  # fmt: skip
         rows = [r for r in rows if "_empty" not in r]
-        added = store.insert_observations(conn, esett.to_observations(rows))
+        added = load(conn, esett.to_observations(rows), allow_live_window)
         conn.commit()
         counts["esett"] = counts.get("esett", 0) + added
         print(f"esett {month:%Y-%m}: {len(rows)} rows, +{added} observations")
@@ -124,6 +149,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--probe", action="store_true")
     ap.add_argument("--from", dest="floor", type=date.fromisoformat, default=FLOOR)
+    ap.add_argument(
+        "--allow-live-window",
+        action="store_true",
+        help="also load estimated rows from 28 Oct 2026 on (refused by default)",
+    )
     args = ap.parse_args()
     today = datetime.now(UTC).date()
     if args.probe:
@@ -140,7 +170,7 @@ def main():
         logged(lambda: psycopg.connect(url), "backfill") as run,
         psycopg.connect(url) as conn,
     ):
-        starts, counts = backfill(conn, today, args.floor)
+        starts, counts = backfill(conn, today, args.floor, args.allow_live_window)
         write_inception(starts, today)
         run.detail = json.dumps(counts)
         for row in series_counts(conn):

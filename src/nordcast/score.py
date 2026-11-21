@@ -5,21 +5,32 @@ first published DominatingDirection. Later revisions are kept as vintages
 but never change a score.
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from nordcast import quality, store
 from nordcast.baselines import CODE, DIRECTION, TARGET
 
 LOOKBACK = timedelta(days=7)
 QUANTILES = (("q10", 0.1), ("q50", 0.5), ("q90", 0.9))
+# The record's first day (forecasts/frozen/dk1-2026-10-28.json). From here on a
+# first print must be one the live loader saw; an estimated backfill vintage is
+# a reconstruction fetched later, and scoring against it would score a revision.
+RECORD_START = datetime(2026, 10, 28, tzinfo=UTC)
+
+
+def first_print(conn, series_id, isp):
+    """(published_at, vintage_quality) of the earliest vintage, or None."""
+    return conn.execute(
+        "select published_at, vintage_quality from observation"
+        " where series_id = %s and observed_for = %s"
+        " order by published_at, observation_id limit 1",
+        (series_id, isp),
+    ).fetchone()
 
 
 def first_print_at(conn, series_id, isp):
-    return conn.execute(
-        "select min(published_at) from observation"
-        " where series_id = %s and observed_for = %s",
-        (series_id, isp),
-    ).fetchone()[0]
+    got = first_print(conn, series_id, isp)
+    return None if got is None else got[0]
 
 
 def pinball(q, tau, actual):
@@ -62,13 +73,19 @@ INSERT = (
 
 
 def score_isp(conn, isp, now):
-    """Returns ('pending' | 'scored', rows written)."""
+    """Returns ('pending' | 'scored' | 'no_first_print', rows written).
+
+    'no_first_print': from RECORD_START on, an ISP whose earliest vintage of
+    either series is an estimated backfill is never scored; nothing is
+    substituted and nothing is written."""
     if now < isp + timedelta(minutes=15):
         return "pending", 0
-    fp = first_print_at(conn, TARGET, isp)
-    dfp = first_print_at(conn, DIRECTION, isp)
-    if fp is None or dfp is None:
+    first, dfirst = first_print(conn, TARGET, isp), first_print(conn, DIRECTION, isp)
+    if first is None or dfirst is None:
         return "pending", 0
+    if isp >= RECORD_START and "estimated" in (first[1], dfirst[1]):
+        return "no_first_print", 0
+    fp, dfp = first[0], dfirst[0]
     actual = float(store.value_asof(conn, TARGET, isp, fp))
     direction = CODE[int(store.value_asof(conn, DIRECTION, isp, dfp))]
     past = store.history_asof(conn, TARGET, isp - LOOKBACK, isp, fp)
