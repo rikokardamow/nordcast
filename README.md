@@ -63,6 +63,7 @@ uv run --all-groups pytest
 - `src/nordcast/` is the code: data sources, the schedule, freezing, scoring, the scorecard, backups.
 - `jobs/` has one script per scheduled step and `ops/` the launchd agents that call them.
 - `forecasts/frozen/` holds every frozen forecast with its hash and timestamp proof. Run `uv run python jobs/verify_record.py` to recompute every hash and check the proofs offline.
+- `RIGHTS.md` is the licence register: each source, its terms as recorded, and what may be published.
 - `notes/` is the working record: the plan, the pre-registration, the data register, model cards and the incident log. `docs/README.md` explains how they fit together.
 - `replay/` has the rehearsal rounds, `tests/` the tests, `supabase/migrations/` the schema.
 - `notebooks/` has the notebooks behind the charts; [notebooks/README.md](notebooks/README.md) shows the model, position, P&L and risk charts.
@@ -71,6 +72,6 @@ Raw feeds are archived every minute to a private repository, `nordcast-archive`,
 
 ## Data
 
-Energinet's Energi Data Service, CC BY 4.0: imbalance prices and direction, the real-time power system feed, five-minute production and forecasts, and mFRR activations and requests. eSett is used as a second source for prices.
+Data: Energinet, Energi Data Service (https://www.energidataservice.dk/), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): imbalance prices and direction, the real-time power system feed, five-minute production and forecasts, and mFRR activations and requests. eSett is used as a second source for prices. Weather data by [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), free API for non-commercial use) is also recorded. `RIGHTS.md` lists every source with its licence, class and what may be published; eSett and ERA5 are private until their terms are read or accepted.
 
 Related work: `jacobazu/dk1-imbalance-forecasting` back-tests DK1 imbalance spreads, `siddiqov/dk-power-imbalance-trading` fits CatBoost to DK1 and DK2 imbalance prices, and `nordic-balancing` provides clients for eSett, Energinet and Fingrid prices. What this project adds is the record itself: frozen, hashed, timestamped forecasts scored against the first print, a separate direction call, and a replay log.
