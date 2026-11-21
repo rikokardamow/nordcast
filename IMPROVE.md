@@ -145,6 +145,8 @@ Effort is for the Sonnet implementer working only from this file. "Rights impact
 
 **Implement in this run: yes.** Small, local, offline, nothing pre-registered.
 
+**Status (I-03).** Done, commit 0929cbb. Checks: with all groups 536 passed, 12 skipped (the 12 are the live-API tests behind `--network`, plus the model test that needs trained models; the suite total is 548 with the four new guard tests); with default groups only, collection is clean (0 errors, the 14 modules skip). A guard in `tests/conftest.py` refuses any connection beyond 127.0.0.1, so the suite is offline by construction rather than by a proxy test; `test_offline_guard.py` pins it. `--network tests/test_sign_convention.py` runs and passes. `test_source_and_series.py` turned out not to call the network (database only), so it was not marked.
+
 ### I-07 Refuse to score an ISP whose earliest vintage is an estimated backfill
 
 **Problem.** `score.first_print_at` takes `min(published_at)` over every vintage (`score.py:17`), ignoring `vintage_quality`. `jobs/backfill.py` writes `estimated` vintages with `published_at = ISP + nominal lag` and has no bound that keeps it out of the live window (`jobs/backfill.py` sets only `FLOOR = 2025-03-01`; `notes/backfill.md:11` says "the boundary date between estimated and exact is in the manifest", but the score path does not read it). If the backfill is ever re-run over a period the archive also covers, or over an archive gap (the 29–31 Oct outages), a *reconstructed* value fetched later would become the "first print", labelled with a time before the archive's real first print, and the score would be against a revision. Nothing in the current record is affected (the live period has only `exact` rows), so this is a guard, not a correction.
