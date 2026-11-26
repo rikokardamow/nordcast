@@ -5,8 +5,9 @@
     uv run python jobs/verify_record.py --markdown --backups ~/nordcast-backups
 
 Exits 0 when every file in forecasts/frozen has matching row hashes, no row
-frozen late or at or after its gate, a matching .sha256 and a .ots proof for
-the same bytes (pending or attested). Reads only; no network, no database.
+frozen late or at or after its gate, every row on its own file's day, no slot
+called twice across the files, a matching .sha256 and a .ots proof for the same
+bytes (pending or attested). Reads only; no network, no database.
 With --backups it also reads the hourly backups (read only) to list days that
 were frozen but never written to a stamped file, and any hash that fails there.
 """
@@ -45,6 +46,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     reports = verify.verify_dir(args.frozen)
+    duplicates = verify.duplicate_slots(args.frozen)
     backups = verify.backup_days(args.backups, reports) if args.backups else []
     today = (
         datetime.fromisoformat(args.today).date()
@@ -58,23 +60,25 @@ def main(argv=None):
                 backups,
                 today=today,
                 archive_last=last_commit(args.archive) if args.archive else None,
+                duplicates=duplicates,
             )
         )
     else:
         for r in reports:
             print(
                 f"{r.day}  rows {r.rows}  bad {len(r.bad_hashes)}  late {len(r.late)}"
-                f"  after gate {len(r.after_gate)}"
+                f"  after gate {len(r.after_gate)}  off day {len(r.off_day)}"
                 f"  file hash {'ok' if r.file_sha256_ok else 'BAD'}  proof {r.proof}"
             )
         gaps = verify.missing_days(reports)
         print("missing days: " + (", ".join(map(str, gaps)) if gaps else "none"))
+        print(f"duplicate slots: {len(duplicates) or 'none'}")
     problems = [r for r in reports if not r.ok]
     backup_bad = [b for b in backups if b.bad_hashes or b.column_mismatch]
     if not reports:
         print("no frozen files found", file=sys.stderr)
         return 1
-    return 1 if problems or backup_bad else 0
+    return 1 if problems or backup_bad or duplicates else 0
 
 
 if __name__ == "__main__":

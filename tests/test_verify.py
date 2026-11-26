@@ -2,6 +2,7 @@
 copies. Nothing here needs the database or a network."""
 
 import csv
+import hashlib
 import json
 import shutil
 import sys
@@ -240,3 +241,75 @@ def test_the_script_exits_one_on_a_tampered_file(script, tmp_path, capsys):
     dst.write_text(json.dumps(rows, indent=1, sort_keys=True) + "\n")
     assert script.main(["--frozen", str(tmp_path)]) == 1
     assert "bad 1" in capsys.readouterr().out
+
+
+# --- one call per slot, and each row in its own day's file -----------------------------
+
+
+def _copy_day(tmp_path, src_name, dst_name, monkeypatch):
+    """Copy a committed day file to `dst_name` with a fresh .sha256, and treat
+    every proof as pending (the copy has none)."""
+    src = FROZEN / src_name
+    for name in (src_name, dst_name):
+        dst = tmp_path / name
+        shutil.copy(src, dst)
+        digest = hashlib.sha256(dst.read_bytes()).hexdigest()
+        Path(f"{dst}.sha256").write_text(f"{digest}  {name}\n")
+    monkeypatch.setattr(verify, "_proof_state", lambda path: ("pending", []))
+
+
+def test_the_committed_record_has_one_call_per_slot_and_every_row_on_its_day():
+    assert verify.duplicate_slots(FROZEN) == []
+    reports = verify.verify_dir(FROZEN)
+    assert all(r.off_day == [] for r in reports)
+
+
+def test_a_copied_day_file_is_caught_twice(tmp_path, monkeypatch, script):
+    _copy_day(tmp_path, "dk1-2026-10-28.json", "dk1-2026-11-02.json", monkeypatch)
+    dups = verify.duplicate_slots(tmp_path)
+    assert len(dups) == 12  # the 12 rows of 28 Oct appear in both files
+    assert all(len(key) == 4 for key in dups)
+    assert dups == sorted(dups)
+    by_day = {r.day: r for r in verify.verify_dir(tmp_path)}
+    assert by_day[date(2026, 10, 28)].off_day == []
+    copy = by_day[date(2026, 11, 2)]
+    assert copy.off_day == list(range(12))  # every row is dated four days early
+    assert copy.bad_hashes == [] and not copy.ok
+    assert by_day[date(2026, 10, 28)].ok
+    assert script.main(["--frozen", str(tmp_path)]) == 1
+
+
+def test_the_script_names_duplicate_slots_and_the_off_day_column(
+    tmp_path, monkeypatch, script, capsys
+):
+    _copy_day(tmp_path, "dk1-2026-10-28.json", "dk1-2026-11-02.json", monkeypatch)
+    script.main(["--frozen", str(tmp_path), "--markdown", "--today", "2026-11-21"])
+    out = capsys.readouterr().out
+    assert "| off day |" in out
+    assert "Duplicate slots: 12" in out
+    script.main(["--frozen", str(FROZEN), "--markdown", "--today", "2026-11-21"])
+    assert "Duplicate slots: none" in capsys.readouterr().out
+
+
+def test_the_off_day_tolerance_is_sixty_seconds(tmp_path, monkeypatch):
+    # 28 Oct 2026 is a Copenhagen day (UTC+2). Midnight at its start is 22:00 UTC
+    # on the 27th. 30 s before it is inside the tolerance, 2 min before is not.
+    src = FROZEN / "dk1-2026-10-28.json"
+    rows = json.loads(src.read_text())[:2]
+    start = datetime(2026, 10, 28, tzinfo=verify.COPENHAGEN)
+    rows[0]["data_cutoff"] = (start - timedelta(seconds=30)).isoformat()
+    rows[1]["data_cutoff"] = (start - timedelta(seconds=120)).isoformat()
+    for row in rows:
+        row["sha256"] = verify.canonical_sha256(row)
+    dst = tmp_path / src.name
+    dst.write_text(json.dumps(rows, indent=1, sort_keys=True) + "\n")
+    monkeypatch.setattr(verify, "_proof_state", lambda path: ("pending", []))
+    assert verify.verify_file(dst).off_day == [1]
+    # the same at the end of the day: 30 s into the next day is inside, 2 min is not
+    end = start + timedelta(days=1)
+    rows[0]["data_cutoff"] = (end + timedelta(seconds=30)).isoformat()
+    rows[1]["data_cutoff"] = (end + timedelta(seconds=120)).isoformat()
+    for row in rows:
+        row["sha256"] = verify.canonical_sha256(row)
+    dst.write_text(json.dumps(rows, indent=1, sort_keys=True) + "\n")
+    assert verify.verify_file(dst).off_day == [1]

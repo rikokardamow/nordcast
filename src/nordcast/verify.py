@@ -13,6 +13,11 @@ only and without a network or a database:
   (`data_cutoff`, the time the freeze read its data, is `target - horizon` or
   earlier) and before the ISP's gate (`release`, the ISP start minus one
   minute);
+- every row's `data_cutoff` falls on its own file's Copenhagen day (give or
+  take 60 s, so a freeze read just before midnight and committed just after
+  passes);
+- no slot (target, horizon, source, method) is called twice across the files:
+  the database's `forecast_one_call` constraint, checked without the database;
 - which Copenhagen days are present, and which are missing between the first
   and the last.
 
@@ -52,6 +57,26 @@ def gate(row):
     return datetime.fromisoformat(row["release"].split(" ", 1)[1])
 
 
+OFF_DAY_TOLERANCE = timedelta(seconds=60)
+
+
+def _midnight(day):
+    """Copenhagen midnight at the start of `day`, as UTC."""
+    return datetime(day.year, day.month, day.day, tzinfo=COPENHAGEN).astimezone(UTC)
+
+
+def _off_day(times, day):
+    """Indexes of `times` outside `day`'s Copenhagen day by more than 60 s: a
+    row can't have been frozen on a day other than its file's. The day runs from
+    one wall-clock midnight to the next (23 to 25 h at a clock change)."""
+    start, end = _midnight(day), _midnight(day + timedelta(days=1))
+    return [
+        i
+        for i, t in enumerate(times)
+        if not (start - OFF_DAY_TOLERANCE <= t < end + OFF_DAY_TOLERANCE)
+    ]
+
+
 def _row_checks(rows, times):
     """Indexes of rows with a wrong hash, rows frozen too close to the target
     for their horizon, and rows frozen at or after the gate. `times[i]` is the
@@ -86,6 +111,9 @@ class FileReport:
     counts: Counter = field(default_factory=Counter)
     row_hashes: frozenset = frozenset()
     earliest_margin_s: float | None = None  # smallest gate - data_cutoff
+    off_day: list = field(
+        default_factory=list
+    )  # rows whose data_cutoff is off the file's day
 
     @property
     def ok(self):
@@ -93,6 +121,7 @@ class FileReport:
             not self.bad_hashes
             and not self.late
             and not self.after_gate
+            and not self.off_day
             and self.file_sha256_ok
             and self.proof in ("pending", "attested")
         )
@@ -137,6 +166,7 @@ def verify_file(path):
         bad_hashes=bad,
         late=late,
         after_gate=after,
+        off_day=_off_day(cutoffs, day),
         file_sha256_ok=_file_digest_ok(path),
         proof=state,
         bitcoin_heights=heights,
@@ -151,6 +181,20 @@ def verify_dir(folder):
         (verify_file(p) for p in Path(folder).glob("dk1-*.json")),
         key=lambda r: r.day,
     )
+
+
+def duplicate_slots(folder):
+    """The (target_period, horizon_min, source_kind, method) keys that appear
+    more than once across all the day files in `folder`, sorted. The database
+    refuses a second call for a slot; this is the same rule without it, so a
+    copied or doubled file can't pass for a record of one call per slot."""
+    seen = Counter()
+    for path in Path(folder).glob("dk1-*.json"):
+        for r in json.loads(path.read_text()):
+            seen[
+                (r["target_period"], r["horizon_min"], r["source_kind"], r["method"])
+            ] += 1
+    return sorted(key for key, n in seen.items() if n > 1)
 
 
 def missing_days(reports):
@@ -250,23 +294,30 @@ def _stamp_col(report):
     return report.proof
 
 
-def markdown(reports, backups=(), today=None, archive_last=None):
+def markdown(reports, backups=(), today=None, archive_last=None, duplicates=()):
     lines = [
-        "| day | rows | bad row hashes | frozen late | at or after gate | file hash ok | proof |",
-        "|---|---|---|---|---|---|---|",
+        (
+            "| day | rows | bad row hashes | frozen late | at or after gate | off day"
+            " | file hash ok | proof |"
+        ),
+        "|---|---|---|---|---|---|---|---|",
     ]
     for r in reports:
         lines.append(
             f"| {r.day} | {r.rows} | {len(r.bad_hashes)} | {len(r.late)} |"
-            f" {len(r.after_gate)} | {'yes' if r.file_sha256_ok else 'NO'} |"
+            f" {len(r.after_gate)} | {len(r.off_day)} |"
+            f" {'yes' if r.file_sha256_ok else 'NO'} |"
             f" {_stamp_col(r)} |"
         )
-    lines.append(f"| total | {sum(r.rows for r in reports)} | | | | | |")
+    lines.append(f"| total | {sum(r.rows for r in reports)} | | | | | | |")
     lines += ["", "| source | method | horizon (min) | rows |", "|---|---|---|---|"]
     for (kind, method, horizon), n in sorted(total_counts(reports).items()):
         lines.append(f"| {kind} | {method} | {horizon} | {n} |")
     gaps = missing_days(reports)
     lines += ["", "Missing days: " + (", ".join(map(str, gaps)) if gaps else "none")]
+    lines.append(
+        f"Duplicate slots: {len(duplicates)}" if duplicates else "Duplicate slots: none"
+    )
     if reports:
         tightest = min(
             r.earliest_margin_s for r in reports if r.earliest_margin_s is not None
