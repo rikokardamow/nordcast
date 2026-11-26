@@ -24,6 +24,7 @@ from pathlib import Path
 
 import psycopg
 
+from nordcast import gitid
 from nordcast.runlog import logged
 
 LOCAL_DB = "postgresql://postgres:postgres@127.0.0.1:44332/postgres"
@@ -125,7 +126,9 @@ def sync_raw(src, dest):
 
 
 def git(repo, *args, check=True, **kw):
-    return subprocess.run(["git", "-C", str(repo), *args], check=check, **kw)
+    return subprocess.run(
+        ["git", "-C", str(repo), *gitid.IDENTITY, *args], check=check, **kw
+    )
 
 
 def commit_and_push(repo, now):

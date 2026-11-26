@@ -3,7 +3,7 @@
 .env.*
 
 # Local working files, kept out of git.
-CLAUDE.md
+/CLAUDE.md
 .claude/
 .local/
 
@@ -35,7 +35,7 @@ supabase/.temp/
 data/raw/
 
 # Run reports: one folder per job run, kept locally.
-runs/
+/runs/
 
 # History cache for the backfill. Rebuilt by jobs/backfill.py.
 data/history/
@@ -51,7 +51,7 @@ data/models/
 data/layers/
 
 # Local health check; not published.
-status/
+/status/
 
 # OpenTimestamps upgrade leftovers, and an empty stray repo in the session directory.
 *.ots.bak

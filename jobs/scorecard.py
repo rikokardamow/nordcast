@@ -12,7 +12,7 @@ from pathlib import Path
 import psycopg
 from _common import DB_URL
 
-from nordcast import scorecard
+from nordcast import gitid, scorecard
 
 README = Path("README.md")
 DETAIL = Path("docs/scorecard-detail.md")
@@ -51,7 +51,6 @@ if new != old or not DETAIL.exists() or DETAIL.read_text() != detail:
     DETAIL.write_text(detail)
     msg = f"Scorecard {now:%Y-%m-%d}"
     subprocess.run(["git", "add", str(DETAIL)], check=True)
-    subprocess.run(
-        ["git", "commit", "-q", "-m", msg, "--", str(README), str(DETAIL)], check=True
-    )
+    commit = ["git", *gitid.IDENTITY, "commit", "-q", "-m", msg, "--"]
+    subprocess.run([*commit, str(README), str(DETAIL)], check=True)
     print(msg)

@@ -21,7 +21,7 @@ from pathlib import Path
 import psycopg
 from _common import DB_URL
 
-from nordcast import stamp
+from nordcast import gitid, stamp
 from nordcast.calendar import COPENHAGEN, today_copenhagen
 from nordcast.runlog import logged
 
@@ -78,7 +78,8 @@ def main(now=None):
     files = [str(p) for p in changed]
     subprocess.run(["git", "add", *files], check=True)
     msg = f"Stamp {', '.join(sorted({p.name.split('.')[0] for p in changed}))}"
-    subprocess.run(["git", "commit", "-q", "-m", msg, "--", *files], check=True)
+    commit = ["git", *gitid.IDENTITY, "commit", "-q", "-m", msg, "--"]
+    subprocess.run([*commit, *files], check=True)
     print(msg)
     return changed
 

@@ -30,6 +30,14 @@ EDS = "https://api.energidataservice.dk/dataset"
 EMS = "https://electricitymarketservice.energinet.dk/api/v1/PublicData/dataset"
 REPO = Path(os.environ.get("NORDCAST_ARCHIVE_REPO", Path.home() / "nordcast-archive"))
 PUSH_EVERY = timedelta(hours=1)
+# nordcast.gitid.IDENTITY, copied: this script runs on its own, without the package
+# (tests/test_public_claims.py keeps the two equal).
+IDENTITY = (
+    "-c",
+    "user.name=rikokardamow",
+    "-c",
+    "user.email=236246648+rikokardamow@users.noreply.github.com",
+)
 
 
 def eds(dataset, offset, end_offset=None):
@@ -166,7 +174,7 @@ def append(repo, source, time_col, records, pulled_at):
 
 
 def git(*args, check=True, **kw):
-    return subprocess.run(["git", "-C", str(REPO), *args], check=check, **kw)
+    return subprocess.run(["git", "-C", str(REPO), *IDENTITY, *args], check=check, **kw)
 
 
 def push_if_due(now):

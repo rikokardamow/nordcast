@@ -34,7 +34,7 @@ if [[ $(TZ=Europe/Copenhagen date +%H%M) -ge 0010 ]]; then
     push_own stamp
     # Once a day, after the stamp: the full suite, on its own test database so
     # it can't drop one another session is using.
-    if ! out=$(NORDCAST_TEST_DB=nordcast_test_daily uv run --quiet pytest -q 2>&1); then
+    if ! out=$(NORDCAST_TEST_DB=nordcast_test_daily uv run --quiet --all-groups pytest -q 2>&1); then
       echo "$(stamp) daily tests failed: ${out##*$'\n'}"
       osascript -e 'display notification "The daily test run failed: see the jobs log" with title "nordcast"'
     fi
