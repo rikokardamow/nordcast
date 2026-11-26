@@ -549,6 +549,8 @@ Status: done in 9329721. The problem was real: nothing in the live path computed
 
 **Implement in this run: yes.**
 
+Status: done in 6b84887. The problem was real: all four commit calls used the default identity. `nordcast.gitid.IDENTITY` is used by `stamp_daily`, `scorecard` and `backup.git`. `jobs/archive.py` runs as a standalone PEP 723 script with no `nordcast` install, so it carries its own copy of the tuple, which `test_the_archive_script_keeps_its_own_copy_of_the_identity` keeps equal to gitid's (a deviation from the spec's wording, which named `gitid` for archive too). `ops/run_jobs.sh:37` has `--all-groups`; the three ignore patterns are anchored and `git check-ignore -v runs/x status/x CLAUDE.md` still ignores all three. No job was run. Checks: 607 passed, 12 skipped; ruff check clean; ruff format 180 files formatted. Owner: earlier Stamp and Scorecard commits already on origin/main keep the old address.
+
 #### I-22 Stale public text: "published every quarter-hour", "will rise", "written to disk", "so the scorecard can show it"
 
 **Why.**
