@@ -522,6 +522,8 @@ Loss limit: 25 down calls on one Copenhagen day, each with imb − da = +100, so
 
 **Implement in this run: yes.** The rule and the limits are both already written down, the prices are class B, and nothing frozen or pre-registered changes. Do not run `jobs/scorecard.py`. Test the job's price-and-steps assembly with the `db` fixture.
 
+Status: done in 9329721. The problem was real: nothing in the live path computed the pre-registered P&L. Hand-worked values (245, -255, 61.25, -105, 0, no price) held first time, and the loss-limit case gave -5,100.0 net on 20 positioned ISPs with `limit_days` 1. `scorecard.hold_pnl`, `pnl_calls` (prices from the earliest vintage with the I-07 estimated guard; day-ahead as known at the imbalance print; steps counted from `data_cutoff` as the freeze counted them), `markdown_pnl`, `PNL_QUERY`; the job writes the second table inside the markers and the readme has the paragraph under it. A DB test covers the price and steps assembly. Decisions the spec left open: a call with no imbalance price gets no day-ahead price either (no price pair), a call with no known history takes no position, a no-price ISP is counted before the loss limit is checked, and only the headline and challengers are in the table (the bars are not). The job was not run, so the readme table has no P&L yet. Checks: 601 passed, 12 skipped; ruff check clean; ruff format 179 files formatted.
+
 #### I-21 The jobs commit under the machine's default identity, and the daily test run skips the model tests
 
 **Why.**
