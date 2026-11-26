@@ -456,6 +456,8 @@ With 23 scored headline calls, the table would show 23/397 = **5.8 %** where the
 
 **Implement in this run: yes.**
 
+Status: done in c2cedeb. The problem was real: with the release table ending on 27 Oct, `due_since` and `heartbeat.on_time` gave 148 and 0 for a call frozen on 26 Oct and a `now` three days later, against 290 and 288 after. Hand-worked values in `test_due_count` (2755 / 2756 / 2758, 98, 0, 100) held first time. `heartbeat` imports `due_count` inside `on_time`, so its by-hand check stays standard-library only. Checks: 585 passed, 12 skipped; ruff check clean; ruff format 179 files formatted.
+
 #### I-19 Say plainly which calls in the table are unstamped, and which frozen calls will never be scored
 
 **Why.** Two kinds of call are invisible on the public page.
