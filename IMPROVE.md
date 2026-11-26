@@ -369,3 +369,275 @@ Six items are marked yes. Do them in this order, running `env -u VIRTUAL_ENV uv 
 6. **I-06** stale claims, scorecard footer, `house_style.json`.
 
 CHANGELOG lines (one each, "tooling, not the record") for I-02, I-06 (the footer) and I-07. The "no" items are in `PARKING.md`, one line each, for the owner to cut by number.
+
+## Round 2 (26 Nov 2026)
+
+Read in the same worktree on branch `improve/run-01`, at `380de53` (round 1 committed, nothing pushed). Read against `~/Projects/PROJECT-STARTER.md`, this file, `git log origin/main..HEAD`, README, PARKING, DEVIATIONS, RIGHTS, `notes/preregistration.md`, `notes/limits.md`, and the code itself: `scorecard.py`, `score.py`, `freeze.py`, `baselines.py`, `calendar.py`, `schedule.py`, `heartbeat.py`, `stamp.py`, `verify.py`, `quality.py`, `pnl.py`, `positions.py`, `jobs/{freeze,score,scorecard,stamp_daily}.py`, `ops/run_jobs.sh`, the migrations, the three frozen files and the figure captions. There is no `CLAUDE.md` or `RISK.md` in the tree. Nothing was run against the database. No job was run, and nothing outside this worktree was opened.
+
+**Checks, 26 Nov 2026.** `env -u VIRTUAL_ENV uv run --all-groups pytest -q -p no:cacheprovider -rs`: **581 passed, 12 skipped** in 44 s. The skips are the 11 `--network` tests and `test_challenger.py:62` (no trained models). `uv run pytest` (default groups): 581 passed, 12 skipped. `ruff check`: clean. `ruff format --check .`: 179 files formatted. The suite is green, so every bug below is shown with a constructed input, not a failing test.
+
+### (a) Re-triage of round 1
+
+Round-1 items marked "no":
+- **I-08 chain the daily files.** Still the owner's call. Two things to decide: chain the three existing days retroactively, or start the chain at the restart day; and put `CHAIN.jsonl` inside each day's stamp or not. Either way the public proof changes shape.
+- **I-09 restart the record.** Still the owner's call. Pick the host: this Mac with the `pmset` change, which needs the owner's password, or an always-on host. Then load the agents and run `jobs/stamp_daily.py` once. One thing to know first: stamping 31 Oct now gives an OpenTimestamps proof dated the stamping day, not 1 Nov, so for that day the earlier evidence is only the hourly backups.
+- **I-10 incident entry for the gap.** Partly doable now. A dated line on the README saying the record is paused uses only facts already established by `verify_record.py --backups` (in I-22 below). The incident entry's root cause is still the owner's to state.
+- **I-11 README voice.** Still the owner's call. Merge or delete `docs/plain-readme-charts`; if it is merged, the round-1 I-02 columns and the round-2 additions go into its full table. Also delete `paper-figures-2` and `literature`, and look at `paper-figures`.
+- **I-12 coverage by block.** Yes, now doable. Round 1 held it back only until I-02 landed (`scorecard.kupiec` now exists), and no owner choice is involved. The spec above stands with two changes. First, the block is the target ISP's Copenhagen hour, over ISPs at or after the method's first call, as in I-17. Second, `docs/scorecard-detail.md` is written only by the owner's job run, so the implementer tests the function and its markdown and does not run the job.
+- **I-13 always-valid monitor.** Still the owner's call. Decide whether a second, always-valid statistic should appear at all beside the pre-registered bootstrap, and whether code ported from the private desk-core may go into this public repo.
+- **I-14 the traded number.** Yes, narrowed, as I-20 below. The pre-registration already fixes the rule: "10 MW in the called direction, settled at the first-print imbalance price vs day-ahead" (`notes/preregistration.md:45`). `notes/limits.md` fixes the limits. That leaves no choice for the owner. The house-style figure waits until the record has more than a few days.
+- **I-15 a licence for the repo.** Still the owner's call. Pick the code licence (MIT or Apache-2.0) and the licence for notes and figures (CC BY 4.0 would match the data).
+- **I-16 remove the workflow files.** Still the owner's call. CHANGELOG (30 Oct) records keeping them on purpose, so only the owner can reverse that. His global rule that Actions stays off favours deleting them.
+
+Round-1 items marked done but with something left for the owner:
+- **I-02 (README table not refreshed).** Still the owner's call. The README prose under the table already describes the ar(1) column and both p-values, but the table won't have them until the next job run. The owner chooses: merge before the restart and accept the gap until then, or refresh the block from a read-only run they do themselves.
+- **I-05 (eSett-derived numbers public).** Still the owner's call. Either read eSett's terms, or decide whether the agreement statistics, the "(esett)" row in `notes/mari-plan.md` and `tests/cassettes/esett_exp14_day.yaml` stay public.
+- **I-07 (D-1 proposed).** Still the owner's call. Accept or reject D-1 in `DEVIATIONS.md`, which says a first print must be an `exact` vintage. Also decide whether the three ISPs scored on 29 Oct against estimated vintages (06:45, 07:00 and 07:30 UTC) stay in the tables.
+
+### (b) New items, ranked
+
+#### I-17 The challenger's running numbers count ISPs from before it existed
+
+**Why.** `scorecard.lines` builds the bar dicts over every ISP the bar scored, at `src/nordcast/scorecard.py:158-162`, and passes them unchanged to every emitted line at `:177-181`. `skill` fills any ISP the method lacks with persistence (`:62-66`). So for the challenger, ISPs from before its first call count as "misses filled with persistence".
+- Against persistence, each such ISP adds d = 0.
+- Against ar(1), it adds loss(ar1) − loss(persistence), which is a comparison of persistence with ar(1) that the challenger had no part in.
+- Against climatology, it adds loss(climatology) − loss(persistence's one-hot Brier).
+
+Because the statistic averages per Copenhagen day and every day weighs the same, a single pre-start ISP on a day of its own carries a full day's weight. The pre-registration fills a challenger miss with persistence only inside its window (`notes/preregistration.md:29,32`), and that window opens on its first full day. A day before the challenger's first call is not a miss.
+
+In the stamped files, the challenger's first target is 29 Oct 19:45 UTC. Each horizon has three earlier headline ISPs: at 15 min, 28 Oct 20:45, 29 Oct 07:45 and 29 Oct 20:15 Copenhagen. The 28 Oct day contains nothing but a pre-start ISP. The published 15-min challenger row therefore averages four days (28, 29, 30, 31 Oct), one of which is persistence against itself. If the other days are left as they are, the published +6.0 MW would be about +8 MW (6.0 × 4/3). That is an estimate from the day counts, not a recomputation. The ar(1) and climatology columns are distorted in a direction that depends on persistence's own losses on those ISPs. Since the stamped files show no challenger miss after its start, every fill in the published challenger rows comes from this.
+
+**Exact change.** In `lines()`, for each emitted line, set `start = min(got)`. Restrict `bar`, `bar_brier`, `ar1` and `clim` to ISPs `>= start` before `skill(...)` and `_dm_series(...)`. Leave `skill` itself and every existing key unchanged. The headline's start is the bar's own first ISP, so its numbers don't move. Add one sentence to the module docstring: the running numbers count from the method's first call; the pre-registered window, from its first full day, is the test's and is not computed here. Add a CHANGELOG line: "scorecard: a challenger's running numbers start at its first call (tooling, not the record)".
+
+**Acceptance.** A new `tests/test_scorecard.py::test_a_challenger_is_not_scored_before_its_first_call`. Let `a = T0 + 10 h` (2 Nov Copenhagen) and `b = a + 1 day`. Rows at 15 min: persistence pinball 10 and Brier 2.0 at both; ar(1) pinball 8 at both; climatology Brier 0.6 at both; model equal to persistence at both; challenger only at `b`, with pinball 6 and Brier 0.5. Expected:
+
+| challenger, against | today | after the fix |
+|---|---|---|
+| persistence, pinball | (0 + 4)/2 = 2.0 | 4.0 |
+| ar(1), pinball | ((8 − 10) + (8 − 6))/2 = 0.0 | 2.0 |
+| climatology, Brier | ((0.6 − 2.0) + (0.6 − 0.5))/2 = −0.65 | 0.1 |
+| persistence, Brier | (0 + 1.5)/2 = 0.75 | 1.5 |
+
+The headline's values against ar(1) are −2.0 before and after. The test reads element `[0]` of each tuple. All 581 existing tests still pass; `test_pinball_vs_ar1_fills_a_missed_call_with_persistence` still passes because its miss comes after the first call.
+
+**Risk.** Low. The published challenger numbers move at the next job run. No verdict depends on them, since the window never opened. Not a pre-registered number.
+
+**Implement in this run: yes.**
+
+#### I-18 The on-time share's denominator stops where the release calendar stops
+
+**Why.** `scorecard.due_since` counts due ISPs from the `release` table (`src/nordcast/scorecard.py:263-267`). `heartbeat.on_time` does the same (`src/nordcast/heartbeat.py:43-51`). The only code that adds release rows is `jobs/freeze.py:29-31`, and it adds only today and tomorrow. Any day on which `freeze.py` did not run therefore never gets release rows, and its ISPs never count as due. That contradicts "a call not frozen in its window is a miss" (`notes/preregistration.md:15`) and `notes/controls.md:67`.
+
+`freeze.py` last ran at 22:55 UTC on 31 Oct, so the calendar ends at 1 Nov 23:45 Copenhagen (22:45 UTC). Worked by hand from a first headline ISP at 28 Oct 19:45 UTC:
+- At 26 Nov 12:00 UTC, the true count of due 15-min ISPs is (26 Nov 12:15 − 28 Oct 19:45)/15 min + 1 = **2,755**.
+- The release table gives **397**.
+- After a restart, `freeze.py` adds only the restart day and the next. The 2 Nov onward gap is never inserted, so it is never counted.
+
+With 23 scored headline calls, the table would show 23/397 = **5.8 %** where the record's own rule gives 23/2,755 = **0.8 %**. The same flaw would make G1 ("30 days in a row with 99 % frozen on time", `docs/README.md:9`) measurable only over days on which the jobs ran.
+
+**Exact change.**
+- `calendar.due_count(first, now, horizon_min) -> int`: the number of ISP starts `s` on the 15-min UTC grid with `first <= s` and `s - horizon <= now`, which is `max(0, (now + horizon - first) // ISP + 1)`. In UTC the clock changes need no special case.
+- `scorecard.due_since` keeps its first query (the method's own first ISP) and replaces the per-horizon release count with `calendar.due_count(first, now, h)`.
+- `heartbeat.on_time` takes `due` as the sum of `due_count` over the horizons for the last 24 h: due between `now - span` and `now`, from the record's first headline ISP. Its `frozen` count stays a forecast query (model rows whose `period_end - h` falls in the span).
+- README, the paragraph under the table: "On-time is the share of forecasts due since the start that were frozen inside their window". This is now true, so leave it.
+
+**Acceptance.**
+- `tests/test_calendar.py::test_due_count`:
+  - `due_count(2026-10-28T19:45Z, 2026-11-26T12:00Z, 15) == 2755`; the same with h = 30 gives 2756 and with h = 60 gives 2758.
+  - `due_count(2026-11-02T00:00Z, 2026-11-03T00:00Z, 15) == 98`.
+  - `due_count(2026-11-02T00:00Z, 2026-11-01T23:00Z, 15) == 0`.
+  - The Copenhagen day of 25 Oct 2026 (22:00Z on the 24th to 23:00Z on the 25th, end exclusive) holds 100 ISPs, matching `len(calendar.isps(date(2026, 10, 25)))`.
+- A DB test with the `db` fixture: load releases for one day only, freeze one headline call at its first ISP, call `due_since` with `now` three days later, and check it equals `due_count`, not the release count.
+- The existing heartbeat tests pass.
+
+**Risk.** Low. The on-time share drops sharply at the owner's next run, to below 1 % at 15 min. That is the true number, and the README prose already describes it. Nothing pre-registered changes: on-time is "reported beside the test" (`notes/preregistration.md:45`).
+
+**Implement in this run: yes.**
+
+#### I-19 Say plainly which calls in the table are unstamped, and which frozen calls will never be scored
+
+**Why.** Two kinds of call are invisible on the public page.
+- **Scored but not stamped.** The scorecard counts scored calls from the database (`QUERY`, `src/nordcast/scorecard.py:34-41`), whether or not they are in a stamped file. The README shows 23 headline and 20 challenger calls per horizon, against 22 and 19 in `forecasts/frozen/`. So 6 of the 129 scored calls in the published table (3 horizons × 2 methods) are covered by no public proof. `ops/run_jobs.sh:32-33` runs the scorecard right after the stamp, so the next table will always include a few calls frozen after midnight.
+- **Frozen but never scored.** `schedule.due_for_score` looks back only 14 days (`src/nordcast/schedule.py:30-41`). `score_isp` writes nothing when there is no first print (`src/nordcast/score.py:84-87`). The schema's `print_missing` status (`supabase/migrations/20261028190000_isp_record.sql:124-125`) is never written by any code (grep finds it only in the migration). A frozen call whose first print never reached the archive therefore leaves the table without a trace. One case already exists: the calls for the ISPs on 31 Oct whose first print would have come after the archive's last pull (22:45 UTC), the last hour or so of freezes.
+
+PROJECT-STARTER section 6: "Nulls are reported as plainly as wins."
+
+**Exact change.**
+- `scorecard.STATUS_QUERY`: `select f.sha256, r.period_end, s.status from forecast f join release r using (release_id) left join score s using (forecast_id) where r.release_kind = 'dk1_isp' and f.source_kind in ('model', 'challenger')`.
+- `scorecard.stamped_hashes(folder) -> set[str]`: the row `sha256` values of every `dk1-*.json` in `folder`, standard library only.
+- `scorecard.record_note(status_rows, stamped, now) -> str`. Let S = rows with status `'scored'`, U = the scored rows whose sha256 is not in `stamped`, P = unscored rows whose ISP is within 14 days of `now`, and L = unscored rows older than that. The exact text is "Of {S} scored calls in the table, {U} {is|are} frozen in the database but not yet in a stamped file. {P} frozen {call is|calls are} waiting for a first print; {L} frozen {call has|calls have} had none recorded for over 14 days and will not be scored." Use the singular forms when the number is 1.
+- `jobs/scorecard.py` writes `markdown(table) + footer(rows, now) + " " + record_note(...)` inside the markers.
+- Writing `print_missing` score rows is not part of this item. When a missing print becomes final is a rule about the record, so that stays the owner's call (see the PARKING line suggested below).
+
+**Acceptance.** `tests/test_scorecard.py::test_record_note`. Rows: `('a', T0, 'scored')`, `('b', T0 + ISP, 'scored')`, `('c', T0 + 2 ISP, None)`, `('d', T0 − 20 days, None)`; `stamped = {'a'}`; `now = T0 + 1 h`. The result must equal "Of 2 scored calls in the table, 1 is frozen in the database but not yet in a stamped file. 1 frozen call is waiting for a first print; 1 frozen call has had none recorded for over 14 days and will not be scored." `stamped_hashes(Path("forecasts/frozen"))` returns 321 hashes (12 + 204 + 105). The note appears inside the markers, as tested in `test_the_footer_sits_inside_the_markers`.
+
+**Risk.** Low. The note changes on run days, as the I-06 footer does. Reporting only; nothing re-scored.
+
+**Implement in this run: yes.** Suggested PARKING line for the owner: "write `print_missing` score rows for frozen calls with no first print after N hours, and decide how the test treats them".
+
+#### I-20 The pre-registered traded number: 10 MW hold-into-imbalance P&L on the scorecard
+
+**Why.** Desk-seat question 2: the record shows a direction and MW but no number the market trades around. The pre-registration lists "the hold-into-imbalance P&L (10 MW in the called direction, settled at the first-print imbalance price vs day-ahead)" as reported beside the test (`notes/preregistration.md:45`). No code computes it from the live record. `pnl.py` and `positions.py` run only on the replay, with a different, z-scored L1 rule, and that rule needs `SD_WINDOW // 2` = 336 past calls before it takes a position (`src/nordcast/positions.py`). The live record has 22 calls per horizon, so that rule would give no P&L at all. The pre-registered rule needs nothing of the sort. `notes/limits.md:11-13` sets the limits that apply to every simulated position. Both prices are stored Energinet series, class B: `energinet.dk1.imbalance_price_eur` and `energinet.dk1.da_price_eur`.
+
+**Exact change.** In `src/nordcast/scorecard.py`, standard library only:
+- **Constants:** `SIZE_MW = 10.0`, `SLIPPAGE_EUR_MWH = 2.0`, `DAILY_LOSS_LIMIT_EUR = 5000.0`, `USUAL_STEPS = {15: 4, 30: 5, 60: 7}`, `GUARDRAIL_CAP = 0.25`. These are copies. A test under all groups asserts they equal `pnl.SLIPPAGE_EUR_MWH`, `pnl.DAILY_LOSS_LIMIT_EUR`, `positions.USUAL_STEPS`, `positions.SIZE_MW` and `layers.systematic.GUARDRAIL_CAP`.
+- **`hold_pnl(calls)`.** Each call is `(isp, horizon, label, direction, steps, imb, da)`.
+  - Position in MW: `SIZE_MW × {up: +1, down: −1, none: 0}`.
+  - Stale feed: with `behind = steps − USUAL_STEPS[h]`, flat when `behind >= 2` and capped at ±2.5 MW when `behind == 1`.
+  - `imb` or `da` None: no P&L, counted as `no_price`.
+  - Gross = `pos × 0.25 × (imb − da)`; cost = `|pos| × 0.25 × 2.0`; net = gross − cost.
+  - Daily loss limit, per (label, horizon, Copenhagen day of the ISP), in ISP order: once the running net reaches −5,000 or less, every later ISP that day is flat, and the day counts once in `limit_days`.
+  - Returns `{(h, label): {"isps", "positioned", "no_price", "gross_eur", "net_eur", "net_per_positioned", "limit_days"}}`.
+- **`markdown_pnl(table)`:** a second table inside the markers, with columns `| horizon | method | ISPs | positioned | no price | gross EUR | net EUR | net EUR per positioned ISP | loss-limit days |`.
+- **`jobs/scorecard.py`**, for every scored model and challenger call:
+  - `imb` is the earliest vintage of `energinet.dk1.imbalance_price_eur` for the ISP, through `score.first_print` plus `store.value_asof`. It is None when that vintage is `estimated` and the ISP is on or after `score.RECORD_START`, the same guard as I-07.
+  - `da` is `store.value_asof(conn, "energinet.dk1.da_price_eur", isp, imb_published_at)`.
+  - `steps` is `round((target − max(history_asof(TARGET, cutoff − 3 h, cutoff, cutoff))) / 15 min)`, with `cutoff = data_cutoff`. This is the same `asof` the freeze used, so it reproduces the call's own `steps`.
+- **README**, one paragraph under the P&L table: what it is (the pre-registered rule, the 2 EUR/MWh slippage as a stated assumption, the `notes/limits.md` limits), that it is paper only and reported beside the test, not as the test, and that no output is a recommendation.
+- **CHANGELOG:** one line.
+
+**Acceptance.** `tests/test_scorecard.py::test_hold_pnl_hand_worked`. All at 15 min, usual steps unless stated:
+
+| case | expected |
+|---|---|
+| up, imb 150, da 50 | gross 250.0, net 245.0 |
+| down, same prices | gross −250.0, net −255.0 |
+| none | P&L 0, not positioned |
+| up, `behind = 1` (2.5 MW) | gross 62.5, cost 1.25, net 61.25 |
+| up, `behind = 2` | flat, not positioned |
+| up, imb 10, da 50 | gross −100.0, net −105.0 |
+| imb None | `no_price == 1`, nothing added |
+
+Loss limit: 25 down calls on one Copenhagen day, each with imb − da = +100, so each nets −255. The running net is −4,845 after 19 and −5,100 after 20, so ISPs 21 to 25 are flat: day net −5,100.0, positioned 20, `limit_days` 1. The constants-parity test passes under `--all-groups`. `markdown_pnl({})` returns the header with one "no scored calls yet" row.
+
+**Risk.** Medium. It needs a DB query for every scored call, a few thousand per run, which is fine at one run a day. The first tables will be tiny and noisy, and the paragraph must say so. The P&L lags the score by about 45 min (the imbalance-price lag). Persistence's one-hot direction almost always takes a position, so the headline's P&L is the clean case. The table appears only at the owner's next job run.
+
+**Implement in this run: yes.** The rule and the limits are both already written down, the prices are class B, and nothing frozen or pre-registered changes. Do not run `jobs/scorecard.py`. Test the job's price-and-steps assembly with the `db` fixture.
+
+#### I-21 The jobs commit under the machine's default identity, and the daily test run skips the model tests
+
+**Why.**
+- **Commit identity.** `jobs/stamp_daily.py:81` and `jobs/scorecard.py:34` call `git commit` with no identity flags, and so do `jobs/archive.py:168-169,182` and `src/nordcast/backup.py:127-128,137` for the private repos. So every "Stamp" and "Scorecard" commit pushed to the public `origin/main` carries the machine's default author address. That is a personal mailbox, not the noreply address the owner's rule requires: see `git log origin/main --format='%an <%ae> %s' | grep -E 'Stamp|Scorecard'` (e.g. `3db71a9`, `9c2b5e8`). PROJECT-STARTER section 2 asks for the identity to be written out in every commit command. Pushed history can't be rewritten, so the only fix is forward.
+- **Daily test run.** `ops/run_jobs.sh:37` runs `uv run --quiet pytest -q`. Since I-03 that run skips the 14 model and chart modules instead of failing, so the daily check no longer covers the challenger, the P&L or the figures.
+- **Ignore patterns.** `.gitignore` has the unanchored patterns `runs/`, `status/` and `CLAUDE.md`. PROJECT-STARTER section 8 says to anchor them. Nothing tracked is affected today: no tracked path matches.
+
+**Exact change.**
+- New `src/nordcast/gitid.py` with `IDENTITY = ("-c", "user.name=rikokardamow", "-c", "user.email=236246648+rikokardamow@users.noreply.github.com")`.
+  - `jobs/stamp_daily.py` and `jobs/scorecard.py` use `["git", *gitid.IDENTITY, "commit", ...]`.
+  - `jobs/archive.git` and `backup.git` put `*gitid.IDENTITY` after `-C <repo>`.
+- `ops/run_jobs.sh:37`: `uv run --quiet --all-groups pytest -q`.
+- `.gitignore`: `/runs/`, `/status/`, `/CLAUDE.md`.
+- CHANGELOG: one line, saying that earlier job commits keep the old address because pushed history is never rewritten.
+
+**Acceptance.**
+- `tests/test_public_claims.py::test_every_job_commit_carries_the_noreply_identity`: for every `.py` under `jobs/` and `src/nordcast/`, each line that builds a `"commit"` git call either goes through a helper that adds `gitid.IDENTITY` or contains it. Check by a regex over the source, listing the offending `file:line`.
+- A unit test that `backup.git` passes `user.email=236246648+rikokardamow@users.noreply.github.com`, using a monkeypatched `subprocess.run`.
+- `grep -n "all-groups pytest" ops/run_jobs.sh` matches line 37.
+- `git check-ignore -v runs/x status/x CLAUDE.md` still ignores all three.
+
+**Risk.** Low. The `push_own` filter (`ops/run_jobs.sh:19`) matches the subject line only, so it is unaffected. Don't run any job to check this.
+
+**Implement in this run: yes.**
+
+#### I-22 Stale public text: "published every quarter-hour", "will rise", "written to disk", "so the scorecard can show it"
+
+**Why.**
+- `README.md:3` says the forecasts are "published every quarter-hour". They are frozen into a local database every quarter-hour and published the next morning. No call has been frozen since 31 Oct 2026, 22:55 UTC (I-01 status, from the backups).
+- `README.md:19` says "Updated by the scoring job after each day's forecasts are timestamped" and "the on-time share starts low and will rise as the days accumulate". The table has not changed since 31 Oct. With I-18 the share will fall, not rise.
+- `docs/README.md:5` says "every forecast is written to disk before its deadline, hashed, timestamped". This is the claim round 1 corrected in the README (I-06) but not here.
+- `src/nordcast/quality.py:3-4` says the outlier flag is kept "so the scorecard can show it". The scorecard selects no `outlier` column (`src/nordcast/scorecard.py:34-41`).
+
+**Exact change.**
+- `README.md:3`: "published every quarter-hour" becomes "frozen every quarter-hour".
+- `README.md:19`: keep the first two sentences and replace the third with "The record is paused: the last call was frozen at 22:55 UTC on 31 October 2026, and the last stamped day is 30 October. Every quarter-hour since then is a missed call under the pre-registration and counts in the on-time share when the record restarts."
+- `docs/README.md:5`: "So every forecast is written to the database with its hash before its deadline; the next morning the day's rows go into one file, which is hashed and timestamped, and later each forecast is scored against the first number Energinet publishes."
+- `quality.py`: "flagged as an outlier and stored with the score (`score.outlier`); the scorecard does not show it yet."
+- `tests/test_public_claims.py` pins all four.
+- Owner note: delete the pause sentence at the restart. I-09's checklist should say so.
+
+**Acceptance.**
+- `grep -c "published every quarter-hour" README.md` returns 0, and `grep -c "will rise" README.md` returns 0.
+- `grep -c "written to disk before its deadline" docs/README.md` returns 0.
+- The new tests pass.
+
+**Risk.** Low. The pause sentence goes stale on the day of the restart, so whoever restarts must delete it.
+
+**Implement in this run: yes.** These are facts already established in this file, the pause line states no cause, and no number changes.
+
+#### I-23 A day stamped while the calendars are unreachable never gets a proof
+
+**Why.** `jobs/stamp_daily.write_day` writes the file and its `.sha256` and appends the `.ots` only if `stamp.stamp` succeeds (`jobs/stamp_daily.py:57-59`). `stamp.stamp` returns None on any `OSError` or `SubprocessError` (`src/nordcast/stamp.py:37-41`). The file is then committed. `unstamped_days` skips it from then on because the file exists (`:47`), and the upgrade loop looks only at existing `.ots` files (`:71-73`). So a day whose stamping failed stays without a proof for good, and `verify_record.py` reports it as `missing` every time. No committed day is affected (all three have `.ots`), but this guard matters most at the restart.
+
+Concrete input: run `main()` once with `stamp.stamp` raising `CalledProcessError`, then once with it succeeding. The second run should add the `.ots`; today it adds nothing.
+
+**Exact change.** `stamp_daily.restamp_missing(folder, stamp_fn=stamp.stamp) -> list[Path]`: for each `dk1-*.json` with no `.ots`, call `stamp_fn(path)` and return the proofs it created. `main()` calls it before the upgrade loop and adds the results to `changed`. The docstring says that a late stamp proves existence only from the day it was made, and the commit message is unchanged (`Stamp dk1-…`), so `push_own` still accepts it.
+
+**Acceptance.** `tests/test_stamp_daily.py::test_a_missing_proof_is_retried`, with no database:
+- tmp folder containing `dk1-2026-11-02.json` and its `.sha256`, no `.ots`.
+- `restamp_missing(tmp, lambda p: None) == []`.
+- `restamp_missing(tmp, fake)` == `[tmp/"dk1-2026-11-02.json.ots"]`, where `fake` writes `p.ots` and returns its path.
+- A third call returns `[]`, because the proof now exists.
+- The existing stamp test passes.
+
+**Risk.** Low. A proof stamped late is weaker than a timely one, but it is still a proof. The file's bytes are never touched.
+
+**Implement in this run: yes.**
+
+#### I-24 The verifier does not check one call per slot, or that a row sits in its own day's file
+
+**Why.** The database enforces one call per (release, source_kind, method, horizon) through the constraint `forecast_one_call` (`supabase/migrations/20261028190000_isp_record.sql:99-100`). That is the property that rules out freezing two calls and keeping the better one. The public verifier, which a stranger runs without the database, doesn't check it. `verify.verify_file` checks the hashes, the timing and the proofs per file, but nothing across files (`src/nordcast/verify.py:55-68,90-98,149-153`). It also doesn't check that each row's `data_cutoff` falls on its file's Copenhagen day, which is how `jobs/stamp_daily.day_rows` groups rows (by `frozen_at`; `data_cutoff` is the same moment, give or take milliseconds).
+
+Concrete input: copy `dk1-2026-10-28.json` to `dk1-2026-11-02.json` with a fresh `.sha256`, and treat its proof as `pending`. Today `verify_dir` reports both files as `ok`, even though 12 slots appear twice and every row in the copy is dated four days early. Checked by hand on 26 Nov against the real record: across the 321 rows there are no duplicate slots, and no row's `data_cutoff` is off its file's day.
+
+**Exact change.**
+- `verify.duplicate_slots(folder) -> list[tuple]`: the `(target_period, horizon_min, source_kind, method)` keys that appear more than once across all files.
+- `FileReport.off_day`: indexes of rows whose `data_cutoff`, in Copenhagen time, falls outside [file day 00:00 − 60 s, next day 00:00 + 60 s). The tolerance allows a freeze read just before midnight and committed just after.
+- `ok` also requires `not off_day`.
+- `jobs/verify_record.py` exits 1 when `duplicate_slots` is non-empty, and the markdown gains a "Duplicate slots: none" line and an "off day" column.
+
+**Acceptance.**
+- On the real record: `duplicate_slots(Path("forecasts/frozen")) == []`, every `off_day == []`, and the exit code is still 0.
+- Synthetic: the copy described under Why, with `_proof_state` monkeypatched to `("pending", [])`, gives 12 duplicate slots, a copied file with `off_day == list(range(12))` and `ok` False, and exit code 1.
+- A row with `data_cutoff` at 23:59:30 Copenhagen on the day before its file's day is not off-day, while one at 23:58:00 is.
+
+**Risk.** Low. Read-only. The 60 s tolerance is stated in the docstring.
+
+**Implement in this run: yes.**
+
+#### I-25 Two public exhibits break chart rules
+
+**Why.**
+- **Gain and loss shown by colour.** `notebooks/build_12_risk.py:88` colours each daily P&L bar blue for a gain and navy for a loss, and the caption says so ("blue gain, navy loss", `:104`; `notebooks/12_risk.tex`). PROJECT-STARTER 7.2 rule 3: direction is shown with a sign, never with colour.
+- **A finding from one observation.** The `10_position` caption states a finding from n = 1: "matched the first print's direction in 0% of 1 positioned quarter-hours" (`notebooks/build_10_position.py:109-110`). It also says "first print" while the same caption says "Estimated vintages". Rule 1 asks for a finding, and a 0 % rate from one ISP is not one.
+
+**Exact change.**
+- `build_12_risk.py`: one colour for every bar (`ps.PALETTE[1]`), so the sign comes from the bar's side of zero, and the caption drops "(blue gain, navy loss)".
+- `build_10_position.py`: pick a week with at least 20 positioned ISPs for the title. If there is none, state the year's positioned share and hit rate with its interval, which the notebook already computes (`:43-77`). Say "the latest estimated vintage" instead of "first print".
+- Redraw both figures through `paper_style.save`.
+
+**Acceptance.** `tests/test_paper_style_guard.py` passes. The new `12_risk.tex` contains no "blue gain". The new `10_position.tex` finding states n ≥ 20 or the yearly rate.
+
+**Risk.** Low.
+
+**Implement in this run: no.** Redrawing needs the git-ignored `data/layers/` and `data/training/`. Those are not in this worktree, they are rebuilt from the database by `jobs/layer_calls.py`, and they can't be taken from the main checkout. The code edits are ready for the owner's next redraw.
+
+### Order for the implementer (round 2)
+
+The same rules as round 1's section 3 apply.
+- After each item, run `env -u VIRTUAL_ENV uv run --all-groups pytest -q -p no:cacheprovider && env -u VIRTUAL_ENV uv run ruff check && env -u VIRTUAL_ENV uv run ruff format --check .`.
+- Make one commit per item with the explicit identity, never `git add -A`, and never push.
+- Never run `jobs/scorecard.py`, `jobs/stamp_daily.py`, `jobs/freeze.py`, `jobs/pull_live.py` or `ops/*.sh`.
+- Never edit `forecasts/frozen/`, `notes/preregistration.md` or `paper_style.py`.
+
+Do the items in this order:
+1. **I-17**, the challenger starts at its first call.
+2. **I-18**, the on-time denominator from calendar arithmetic.
+3. **I-19**, the record note.
+4. **I-12**, coverage by block, as amended in (a).
+5. **I-20**, the P&L table.
+6. **I-21**, the commit identity, the daily test groups and the ignore anchors.
+7. **I-23**, retry a missing proof.
+8. **I-24**, the verifier's slot and day checks.
+9. **I-22**, the stale text. It goes last because its wording assumes I-18 has landed.
+
+CHANGELOG gets one "tooling, not the record" line each for I-17, I-18, I-19, I-20 and I-21. I-25 stays parked.
