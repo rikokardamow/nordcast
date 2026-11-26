@@ -38,18 +38,27 @@ def _parse(s):
 def on_time(conn, now, span=timedelta(hours=24)):
     """Calls due in the last `span` whose freeze window has passed, and how
     many have a headline row: the SLO in notes/controls.md. Counted from the
-    record's first headline freeze, as scorecard.due_since does."""
-    due, frozen = conn.execute(
-        "select count(*), count(f.forecast_id) from release r"
-        " cross join unnest(%s::int[]) as h(horizon)"
-        " left join forecast f on f.release_id = r.release_id"
-        "   and f.source_kind = 'model' and f.horizon_min = h.horizon"
-        " where r.release_kind = 'dk1_isp'"
-        " and r.period_end >= coalesce((select min(r0.period_end) from forecast f0"
-        "   join release r0 using (release_id) where f0.source_kind = 'model'),"
-        "   'infinity')"
-        " and r.period_end - make_interval(mins => h.horizon) <= %s"
-        " and r.period_end - make_interval(mins => h.horizon) > %s",
+    record's first headline freeze, as scorecard.due_since does, and from the
+    clock, not the release table: a call not frozen in its window is a miss,
+    so a day the freeze job never ran is still due."""
+    from nordcast.calendar import due_count  # not at import: the by-hand check
+    # at the foot of this file runs as a bare script, standard library only
+
+    (first,) = conn.execute(
+        "select min(r.period_end) from forecast f join release r using (release_id)"
+        " where f.source_kind = 'model'"
+    ).fetchone()
+    if first is None:
+        return {"due": 0, "frozen": 0, "rate": None}
+    due = sum(
+        due_count(first, now, h) - due_count(first, now - span, h) for h in HORIZONS
+    )
+    (frozen,) = conn.execute(
+        "select count(*) from forecast f join release r using (release_id)"
+        " where f.source_kind = 'model' and r.release_kind = 'dk1_isp'"
+        " and f.horizon_min = any(%s)"
+        " and r.period_end - make_interval(mins => f.horizon_min) <= %s"
+        " and r.period_end - make_interval(mins => f.horizon_min) > %s",
         (list(HORIZONS), now, now - span),
     ).fetchone()
     return {

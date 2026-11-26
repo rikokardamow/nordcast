@@ -38,6 +38,15 @@ def isps(day):
     return out
 
 
+def due_count(first, now, horizon_min):
+    """How many ISPs are due at `horizon_min` by `now`, counting from the ISP
+    starting at `first`: the starts `s` on the 15-minute grid with
+    `first <= s` and `s - horizon <= now`. Pure arithmetic in UTC, so it needs
+    no release rows and no clock-change case; a day the jobs never ran counts."""
+    horizon = timedelta(minutes=horizon_min)
+    return max(0, (now + horizon - first) // ISP + 1)
+
+
 def isp_release(start):
     due = start - DUE_BEFORE
     local = due.astimezone(COPENHAGEN).replace(tzinfo=None)

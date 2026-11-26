@@ -85,3 +85,23 @@ def test_the_deadman_fails_when_the_archive_stops():
     stale = beat(NOW, NOW, pull=NOW - timedelta(minutes=16))
     (problem,) = heartbeat.problems(stale, NOW)
     assert problem.startswith("archive's last mfrr_request pull")
+
+
+def test_on_time_counts_a_day_the_calendar_does_not_reach(db):
+    # The release table ends on 27 Oct. A call frozen on the 26th, with `now`
+    # three days later, still has every ISP in between due, release rows or not.
+    (release,) = schedule.due_for_freeze(
+        db, datetime(2026, 10, 26, 9, 44, tzinfo=UTC), 15
+    )
+    target = release[1]
+    at = target + timedelta(minutes=1)
+    row = freeze.make_row({"kind": "dk1_isp", "scheduled_at": release[2]}, target, 15, at,
+                          "model", "model", "frozen", {"point": 1.0})  # fmt: skip
+    db.execute("set session_replication_role = replica")
+    freeze.insert(db, release[0], row)
+    db.execute("set session_replication_role = origin")
+    now = target + timedelta(days=3)
+    got = heartbeat.on_time(db, now, span=timedelta(hours=24))
+    # window opens at s - h; those in (now - 24 h, now] are due: 96 ISPs a day
+    # at each horizon (no clock change after 25 Oct), so 3 * 96 = 288 calls.
+    assert got == {"due": 288, "frozen": 0, "rate": 0.0}

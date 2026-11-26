@@ -26,8 +26,9 @@ import math
 import random
 import re
 from collections import defaultdict
-from datetime import timedelta
 from zoneinfo import ZoneInfo
+
+from nordcast import calendar
 
 COPENHAGEN = ZoneInfo("Europe/Copenhagen")
 HORIZONS = (15, 30, 60)
@@ -264,7 +265,10 @@ def replace(readme, table_md):
 
 def due_since(conn, now, source_kind="model", method="model"):
     """{horizon: calls whose freeze window has passed since this method's own
-    first freeze}. The headline starts 28 Oct; a challenger starts when it did."""
+    first freeze}. The headline starts 28 Oct; a challenger starts when it did.
+    Counted from the clock (`calendar.due_count`), not from the release table,
+    which holds only the days the freeze job ran: a call not frozen in its
+    window is a miss, so a day the jobs never ran still counts as due."""
     first = conn.execute(
         "select min(r.period_end) from forecast f join release r using (release_id)"
         " where f.source_kind = %s and f.method = %s",
@@ -272,11 +276,4 @@ def due_since(conn, now, source_kind="model", method="model"):
     ).fetchone()[0]
     if first is None:
         return {}
-    out = {}
-    for h in HORIZONS:
-        (out[h],) = conn.execute(
-            "select count(*) from release where release_kind = 'dk1_isp'"
-            " and period_end >= %s and period_end - %s <= %s",
-            (first, timedelta(minutes=h), now),
-        ).fetchone()
-    return out
+    return {h: calendar.due_count(first, now, h) for h in HORIZONS}

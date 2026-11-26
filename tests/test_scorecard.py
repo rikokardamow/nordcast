@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from nordcast import scorecard
+from nordcast import calendar, freeze, schedule, scorecard
 
 T0 = datetime(2026, 11, 2, 0, tzinfo=UTC)
 ISP = timedelta(minutes=15)
@@ -265,3 +265,28 @@ def test_a_challenger_is_not_scored_before_its_first_call():
     h = by["headline"]
     assert h["skill"][0] == 0
     assert h["pinball_vs_ar1"][0] == pytest.approx(-2.0)  # 8 - 10
+
+
+def test_due_since_counts_the_calendar_not_the_release_rows(db):
+    # Release rows exist only for 24-27 Oct. Freeze one headline call on the
+    # 26th and ask three days later: the due count must follow the clock.
+    (release,) = schedule.due_for_freeze(
+        db, datetime(2026, 10, 26, 9, 44, tzinfo=UTC), 15
+    )
+    target = release[1]
+    at = target + timedelta(minutes=1)
+    row = freeze.make_row({"kind": "dk1_isp", "scheduled_at": release[2]}, target, 15, at,
+                          "model", "model", "frozen", {"point": 1.0})  # fmt: skip
+    db.execute("set session_replication_role = replica")
+    freeze.insert(db, release[0], row)
+    db.execute("set session_replication_role = origin")
+    now = target + timedelta(days=3)
+    got = scorecard.due_since(db, now)
+    assert got == {h: calendar.due_count(target, now, h) for h in (15, 30, 60)}
+    (in_calendar,) = db.execute(
+        "select count(*) from release where release_kind = 'dk1_isp'"
+        " and period_end >= %s",
+        (target,),
+    ).fetchone()
+    assert got[15] > in_calendar  # what the release table alone would give
+    assert got[15] == 3 * 96 + 2  # 15 min later each day, the first start included
