@@ -2,7 +2,7 @@
 
 The files in `notes/` were written while building nordcast, so they use short names and internal numbering. This page is the map.
 
-The idea is simple. A forecast is only worth trusting if you can prove when it was made. So every forecast is written to disk before its deadline, hashed, timestamped, and later scored against the first number Energinet publishes. That scored history is what the notes call "the record". Everything else exists either to keep the record running on time or to decide which method should be making the forecast.
+The idea is simple. A forecast is only worth trusting if you can prove when it was made. So every forecast is written to the database with its hash before its deadline; the next morning the day's rows go into one file, which is hashed and timestamped, and later each forecast is scored against the first number Energinet publishes. That scored history is what the notes call "the record". Everything else exists either to keep the record running on time or to decide which method should be making the forecast.
 
 ## The plan and its gates
 

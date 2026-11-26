@@ -3,7 +3,7 @@
 One line each. Numbers refer to `IMPROVE.md` (run 01, 21 Nov 2026). Nothing here is built until the owner says so.
 
 - **I-08** Chain the daily frozen files (`forecasts/frozen/CHAIN.jsonl`, each day's sha256 with the previous one's) so append-only is checkable; changes the public proof's shape, so the owner decides and CHANGELOG says so.
-- **I-09** Restart the record (no freeze since 31 Oct 2026), stamp the 31 Oct day by hand, and decide on `pmset`/an always-on host as `notes/incidents.md` already asks.
+- **I-09** Restart the record (no freeze since 31 Oct 2026), stamp the 31 Oct day by hand, and decide on `pmset`/an always-on host as `notes/incidents.md` already asks; at the restart also delete the sentence "The record is paused: ..." in README.md under Scorecard (added in round 2, I-22).
 - **I-10** Incident entry for the 31 Oct → now gap: last archive commit 31 Oct 22:45 UTC, last backup 23:05 UTC; the cause is the owner's to state.
 - **I-11** README voice: merge or drop `docs/plain-readme-charts` (plain short scorecard with the full table behind `<details>`); delete or rebase `paper-figures-2` and `literature` (superseded); look at `paper-figures` (8 ahead, 9,434 diff lines).
 - **I-12** Coverage and direction hit by 4-hour Copenhagen block and by previous-ISP regime, with a Kupiec p per block, in `docs/scorecard-detail.md`; next run after I-02.

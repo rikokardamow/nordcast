@@ -1,7 +1,8 @@
 """Flags on a first print before it's scored.
 
 An ISP's value more than 3 standard deviations from the week before it is
-scored as usual but flagged as an outlier, so the scorecard can show it.
+scored as usual but flagged as an outlier and stored with the score
+(`score.outlier`); the scorecard does not show it yet.
 """
 
 import statistics

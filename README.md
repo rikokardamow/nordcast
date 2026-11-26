@@ -1,6 +1,6 @@
 # nordcast
 
-Short-term forecasts of the power imbalance in western Denmark (DK1), published every quarter-hour and scored against the grid operator's first published number.
+Short-term forecasts of the power imbalance in western Denmark (DK1), frozen every quarter-hour and scored against the grid operator's first published number.
 
 Energinet runs the Danish grid. Every 15 minutes it has to make up the difference between what was scheduled and what actually happened: if generation falls short it buys up-regulation, if there is too much it buys down-regulation. nordcast forecasts which way that will go and by how many megawatts, 15, 30 and 60 minutes ahead of each quarter-hour.
 
@@ -16,7 +16,7 @@ The upper panel is the forecast target, the balancing energy Energinet activated
 
 ## Scorecard
 
-Updated by the scoring job after each day's forecasts are timestamped. The record started on 28 October 2026 and the jobs only began running on a timer on 29 October, so for now the numbers say very little. In particular the on-time share starts low and will rise as the days accumulate.
+Updated by the scoring job after each day's forecasts are timestamped. The record started on 28 October 2026 and the jobs only began running on a timer on 29 October, so for now the numbers say very little. The record is paused: the last call was frozen at 22:55 UTC on 31 October 2026, and the last stamped day is 30 October. Every quarter-hour since then is a missed call under the pre-registration and counts in the on-time share when the record restarts.
 
 <!-- scorecard -->
 | horizon | method | calls | direction hit | pinball vs persistence (90 % CI) | Brier vs persistence | Brier vs climatology | coverage q10–q90 | on-time | live since |

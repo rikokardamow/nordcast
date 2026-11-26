@@ -107,3 +107,41 @@ def test_the_archive_script_keeps_its_own_copy_of_the_identity():
         if isinstance(node, ast.Assign) and node.targets[0].id == "IDENTITY"
     ]
     assert tuple(copy) == gitid.IDENTITY
+
+
+# --- the record is paused, and the pages say what is true ------------------------------
+
+
+def test_readme_says_frozen_not_published_every_quarter_hour():
+    readme = (ROOT / "README.md").read_text()
+    assert "published every quarter-hour" not in readme
+    assert "frozen every quarter-hour" in readme
+
+
+def test_readme_says_the_record_is_paused_and_the_on_time_share_will_not_rise():
+    readme = (ROOT / "README.md").read_text()
+    assert "will rise" not in readme
+    assert (
+        "The record is paused: the last call was frozen at 22:55 UTC on 31 October"
+        " 2026, and the last stamped day is 30 October. Every quarter-hour since then"
+        " is a missed call under the pre-registration and counts in the on-time share"
+        " when the record restarts."
+    ) in readme
+
+
+def test_docs_do_not_say_a_forecast_is_written_to_disk_before_its_deadline():
+    docs = (ROOT / "docs/README.md").read_text()
+    assert "written to disk before its deadline" not in docs
+    assert (
+        "So every forecast is written to the database with its hash before its"
+        " deadline; the next morning the day's rows go into one file, which is"
+        " hashed and timestamped, and later each forecast is scored against the"
+        " first number Energinet publishes."
+    ) in docs
+
+
+def test_the_outlier_flag_is_not_said_to_be_on_the_scorecard():
+    text = (ROOT / "src/nordcast/quality.py").read_text()
+    assert "so the scorecard can show it" not in text
+    assert "the scorecard does not show it yet" in text
+    assert "score.outlier" in text
