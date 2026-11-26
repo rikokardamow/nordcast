@@ -5,6 +5,7 @@ Runs from ops/run_jobs.sh after 00:10 Copenhagen, and is safe any time:
   (the rows in freeze order, each with its sha256), a .sha256 of the file and
   an OpenTimestamps .ots, committed together; a day already written is never
   rewritten;
+- a day file with no .ots (the calendars were unreachable) is stamped again;
 - a pending .ots is upgraded once its Bitcoin block exists.
 The file proves the rows existed by the time it was stamped, after the day's
 ISPs; the per-row hashes and the database trigger cover the time before.
@@ -59,6 +60,20 @@ def write_day(conn, day):
     return files
 
 
+def restamp_missing(folder, stamp_fn=None):
+    """Stamp every day file in `folder` that has no .ots, and return the
+    proofs made. A day written while the calendars were unreachable has a file
+    and no proof, and `unstamped_days` skips it because the file exists, so
+    without this it would stay without one. A proof made late proves the file
+    existed only from the day it was made; the file's bytes are never touched."""
+    stamp_fn = stamp_fn or stamp.stamp
+    made = []
+    for path in sorted(Path(folder).glob("dk1-*.json")):
+        if not stamp.proof_path(path).exists() and (proof := stamp_fn(path)):
+            made.append(Path(proof))
+    return made
+
+
 def main(now=None):
     now = now or datetime.now(UTC)
     changed = []
@@ -66,6 +81,7 @@ def main(now=None):
         logged(lambda: psycopg.connect(DB_URL), "stamp_daily") as run,
         psycopg.connect(DB_URL) as conn,
     ):
+        changed += restamp_missing(FROZEN)  # before today's days: no second timeout
         for day in unstamped_days(conn, today_copenhagen(now)):
             changed += write_day(conn, day)
         for proof in sorted(FROZEN.glob("dk1-*.json.ots")):
