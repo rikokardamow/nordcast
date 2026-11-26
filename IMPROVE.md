@@ -479,6 +479,8 @@ PROJECT-STARTER section 6: "Nulls are reported as plainly as wins."
 
 **Implement in this run: yes.** Suggested PARKING line for the owner: "write `print_missing` score rows for frozen calls with no first print after N hours, and decide how the test treats them".
 
+Status: done in 654f67c. Hand-worked note text and the 321 stamped hashes (12 + 204 + 105) held first time; plural forms, non-row files and the missing-folder case are tested too, and a DB test runs `STATUS_QUERY` on a frozen call with no score. `jobs/scorecard.py` was edited, not run. The `print_missing` line is in PARKING.md. Checks: 591 passed, 12 skipped; ruff check clean; ruff format 179 files formatted.
+
 #### I-20 The pre-registered traded number: 10 MW hold-into-imbalance P&L on the scorecard
 
 **Why.** Desk-seat question 2: the record shows a direction and MW but no number the market trades around. The pre-registration lists "the hold-into-imbalance P&L (10 MW in the called direction, settled at the first-print imbalance price vs day-ahead)" as reported beside the test (`notes/preregistration.md:45`). No code computes it from the live record. `pnl.py` and `positions.py` run only on the replay, with a different, z-scored L1 rule, and that rule needs `SD_WINDOW // 2` = 336 past calls before it takes a position (`src/nordcast/positions.py`). The live record has 22 calls per horizon, so that rule would give no P&L at all. The pre-registered rule needs nothing of the sort. `notes/limits.md:11-13` sets the limits that apply to every simulated position. Both prices are stored Energinet series, class B: `energinet.dk1.imbalance_price_eur` and `energinet.dk1.da_price_eur`.
