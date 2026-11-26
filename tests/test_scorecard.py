@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from nordcast import calendar, freeze, schedule, scorecard
+from nordcast.calendar import COPENHAGEN
 
 T0 = datetime(2026, 11, 2, 0, tzinfo=UTC)
 ISP = timedelta(minutes=15)
@@ -373,3 +374,85 @@ def test_status_query_lists_a_frozen_call_with_no_score(db):
     assert db.execute(scorecard.STATUS_QUERY).fetchall() == [
         (row["sha256"], target, None)
     ]
+
+
+# --- coverage by 4-hour Copenhagen block ----------------------------------------
+
+
+def _block_rows(horizon=15, method=("model", "model")):
+    """Three Copenhagen days (2-4 Nov, UTC+1), 16 ISPs in each 4-hour block a
+    day, so 48 per block: every band covers in blocks 0-2 and none in 3-5.
+    A direction hit on every fourth ISP."""
+    rows = []
+    for b in range(6):
+        for d in range(3):
+            for k in range(16):
+                isp = datetime(
+                    2026, 11, 2 + d, 4 * b + k // 4, 15 * (k % 4), tzinfo=COPENHAGEN
+                )
+                rows.append((isp, horizon, *method, 10.0, 0.5, k % 4 == 0, b < 3))
+    return rows
+
+
+def test_coverage_by_block_hand_worked():
+    table = scorecard.coverage_by_block(_block_rows())
+    assert [r["block"] for r in table] == [
+        "00–04",
+        "04–08",
+        "08–12",
+        "12–16",
+        "16–20",
+        "20–24",
+    ]
+    for i, r in enumerate(table):
+        assert (r["horizon"], r["method"], r["n"]) == (15, "headline", 48)
+        assert r["coverage"] == (1.0 if i < 3 else 0.0)
+        assert r["direction_hit"] == 0.25  # 12 of 48
+    # 48 of 48 inside at the 80 % level: LR = 2 * 48 * ln(1 / 0.8) = 21.42, so
+    # p = erfc(sqrt(21.42 / 2)) = 3.7e-6; none inside: LR = 2 * 48 * ln(1 / 0.2)
+    # = 154.5 and p is smaller still.
+    assert table[0]["coverage_p"] == pytest.approx(3.7e-6, rel=0.05)
+    assert all(r["coverage_p"] < 1e-4 for r in table)
+
+
+def test_the_block_is_the_copenhagen_hour_not_the_utc_hour():
+    # 23:30 UTC on 2 Nov is 00:30 on 3 Nov in Copenhagen: block 00-04, not 20-24.
+    isp = datetime(2026, 11, 2, 23, 30, tzinfo=UTC)
+    rows = [(isp, 15, "model", "model", 10.0, 0.5, True, True)]
+    (r,) = scorecard.coverage_by_block(rows)
+    assert r["block"] == "00–04" and r["n"] == 1
+    assert r["coverage_p"] is None  # fewer than 10 bands: no Kupiec test
+    # and in summer time 23:30 UTC is 01:30
+    summer = datetime(2026, 7, 1, 23, 30, tzinfo=UTC)
+    (r,) = scorecard.coverage_by_block(
+        [(summer, 15, "model", "model", 1, 1, True, True)]
+    )
+    assert r["block"] == "00–04"
+
+
+def test_coverage_by_block_keeps_horizons_and_methods_apart_and_skips_the_bars():
+    rows = _block_rows(15) + _block_rows(30, ("challenger", "lightgbm_v1"))
+    rows += _block_rows(15, ("baseline", "persistence"))
+    table = scorecard.coverage_by_block(rows)
+    assert {(r["horizon"], r["method"]) for r in table} == {
+        (15, "headline"),
+        (30, "lightgbm_v1 (challenger)"),
+    }
+    assert len(table) == 12
+
+
+def test_coverage_by_block_markdown():
+    md = scorecard.markdown_blocks(scorecard.coverage_by_block(_block_rows()))
+    assert "| horizon | method | block (Copenhagen) |" in md
+    assert "| 15 min | headline | 00–04 | 48 | 100.0 %; p<0.001 | 25.0 % |" in md
+    assert "| 15 min | headline | 20–24 | 48 | 0.0 %; p<0.001 | 25.0 % |" in md
+    assert "no scored calls yet" in scorecard.markdown_blocks([])
+
+
+def test_the_detail_page_has_the_table_and_the_footer():
+    rows = _block_rows()
+    now = datetime(2026, 11, 22, 9, 30, tzinfo=UTC)
+    page = scorecard.detail_page(rows, now)
+    assert page.startswith("# Scorecard detail")
+    assert "| 15 min | headline | 08–12 |" in page
+    assert scorecard.footer(rows, now) in page

@@ -154,6 +154,20 @@ def _p(test):
     return None if test is None else test[1]
 
 
+def _label(kind, method):
+    """The line a call belongs to: the headline, a challenger by name, or one
+    of the three bars; None for anything else."""
+    if kind == "model":
+        return "headline"
+    if kind == "challenger":
+        return f"{method} (challenger)"
+    return {
+        "persistence": "bar",
+        "persistence_ar1": "ar1",
+        "direction_climatology": "climatology",
+    }.get(method)
+
+
 def lines(rows, due):
     """rows: QUERY's rows. due: {(source_kind, method, horizon): calls due so
     far} (each method counts from its own first call), or {horizon: n} for one
@@ -161,17 +175,8 @@ def lines(rows, due):
     calls = defaultdict(dict)  # (h, label) -> {isp: row}
     keys = {}
     for isp, h, kind, method, pinball, brier, hit, covered in rows:
-        if kind == "model":
-            label = "headline"
-        elif kind == "challenger":
-            label = f"{method} (challenger)"
-        elif method == "persistence":
-            label = "bar"
-        elif method == "persistence_ar1":
-            label = "ar1"
-        elif method == "direction_climatology":
-            label = "climatology"
-        else:
+        label = _label(kind, method)
+        if label is None:
             continue
         calls[(h, label)][isp] = (pinball, brier, hit, covered)
         keys[label] = (kind, method)
@@ -215,6 +220,41 @@ def lines(rows, due):
     return out
 
 
+BLOCK = 4  # hours per block of the Copenhagen day
+
+
+def coverage_by_block(rows):
+    """Coverage of q10-q90 and direction hit by 4-hour Copenhagen block of the
+    target ISP, for the headline and each challenger at each horizon. `rows`
+    are QUERY's. Each method counts its own scored calls, so a challenger
+    starts at its first call, as in `lines`. A block with fewer than 10 bands
+    has no Kupiec p. A band that covers 80 % overall and 60 % in the morning
+    ramp is the usual failure of a persistence band; the one number hides it."""
+    cells = defaultdict(list)  # (h, label, block) -> [(hit, covered)]
+    for isp, h, kind, method, _, _, hit, covered in rows:
+        label = _label(kind, method)
+        if label is None or label in ("bar", "ar1", "climatology"):
+            continue
+        block = isp.astimezone(COPENHAGEN).hour // BLOCK
+        cells[(h, label, block)].append((hit, covered))
+    out = []
+    for (h, label, block), got in sorted(cells.items()):
+        hits = [x for x, _ in got if x is not None]
+        cov = [bool(c) for _, c in got if c is not None]
+        out.append(
+            {
+                "horizon": h,
+                "method": label,
+                "block": f"{block * BLOCK:02d}–{(block + 1) * BLOCK:02d}",
+                "n": len(got),
+                "direction_hit": sum(hits) / len(hits) if hits else None,
+                "coverage": sum(cov) / len(cov) if cov else None,
+                "coverage_p": _p(kupiec(cov)),
+            }
+        )
+    return out
+
+
 def _pct(x):
     return "–" if x is None else f"{100 * x:.1f} %"
 
@@ -254,6 +294,41 @@ def markdown(table):
         f" {_pct(r['coverage'])}; {_pvalue(r['coverage_p'])} |"
         f" {_pct(r['on_time'])} | {r['since']:%-d %b %Y} |\n"
         for r in table
+    )
+
+
+def markdown_blocks(table):
+    head = (
+        "| horizon | method | block (Copenhagen) | calls"
+        " | coverage q10–q90 (Kupiec p) | direction hit |\n"
+        "|---|---|---|---|---|---|\n"
+    )
+    if not table:
+        return head + "| – | no scored calls yet | – | – | – | – |\n"
+    return head + "".join(
+        f"| {r['horizon']} min | {r['method']} | {r['block']} | {r['n']:,} |"
+        f" {_pct(r['coverage'])}; {_pvalue(r['coverage_p'])} |"
+        f" {_pct(r['direction_hit'])} |\n"
+        for r in table
+    )
+
+
+def detail_page(rows, now):
+    """docs/scorecard-detail.md: the readme's scorecard split by 4-hour
+    Copenhagen block. Written by jobs/scorecard.py beside the readme."""
+    return (
+        "# Scorecard detail\n\n"
+        "Coverage of the q10–q90 band and direction hit by 4-hour block of the"
+        " target ISP's Copenhagen time, for the headline and each challenger."
+        " The readme gives one coverage number per method and horizon; a band"
+        " that covers 80 % overall can still cover far less at one time of day."
+        " The Kupiec p-value tests each block's coverage against the band's 80 %"
+        " level and is reported beside the pre-registered test, never as it."
+        " A block with fewer than 10 calls has no p-value.\n\n"
+        + markdown_blocks(coverage_by_block(rows))
+        + "\n"
+        + footer(rows, now)
+        + "\n"
     )
 
 

@@ -1,4 +1,5 @@
-"""Refresh the readme's scorecard from the scored record and commit it.
+"""Refresh the readme's scorecard and docs/scorecard-detail.md from the scored
+record and commit them.
 
 Runs from ops/run_jobs.sh after the daily stamp; ops/run_jobs.sh pushes.
 Prints "Scorecard" when the readme changed.
@@ -14,6 +15,7 @@ from _common import DB_URL
 from nordcast import scorecard
 
 README = Path("README.md")
+DETAIL = Path("docs/scorecard-detail.md")
 
 now = datetime.now(UTC)
 with psycopg.connect(DB_URL) as conn:
@@ -33,8 +35,13 @@ new = scorecard.replace(
     old,
     scorecard.markdown(table) + "\n" + scorecard.footer(rows, now) + " " + note + "\n",
 )
-if new != old:
+detail = scorecard.detail_page(rows, now)
+if new != old or not DETAIL.exists() or DETAIL.read_text() != detail:
     README.write_text(new)
+    DETAIL.write_text(detail)
     msg = f"Scorecard {now:%Y-%m-%d}"
-    subprocess.run(["git", "commit", "-q", "-m", msg, "--", str(README)], check=True)
+    subprocess.run(["git", "add", str(DETAIL)], check=True)
+    subprocess.run(
+        ["git", "commit", "-q", "-m", msg, "--", str(README), str(DETAIL)], check=True
+    )
     print(msg)
