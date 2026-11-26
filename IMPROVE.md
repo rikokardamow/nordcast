@@ -618,6 +618,8 @@ Concrete input: copy `dk1-2026-10-28.json` to `dk1-2026-11-02.json` with a fresh
 
 **Implement in this run: yes.**
 
+Status: done in 5dd416c. The gap was real as described. On the real record `duplicate_slots(Path("forecasts/frozen")) == []`, every `off_day == []` and the script still exits 0 (all three by test); the copied-day input gives 12 duplicate slots, `off_day == list(range(12))` on the copy, `ok` False and exit 1. The 60 s tolerance is tested at both ends of a day (30 s outside is in, 120 s outside is off). The day runs from one wall-clock Copenhagen midnight to the next, so 23 to 25 h at a clock change. `FileReport.off_day` has a default, so older constructors still work; the markdown table gains an "off day" column and a "Duplicate slots" line, and the plain output gains both too. Checks: 613 passed, 12 skipped; ruff check clean; ruff format 180 files formatted.
+
 #### I-25 Two public exhibits break chart rules
 
 **Why.**
