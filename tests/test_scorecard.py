@@ -1,4 +1,6 @@
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -290,3 +292,84 @@ def test_due_since_counts_the_calendar_not_the_release_rows(db):
     ).fetchone()
     assert got[15] > in_calendar  # what the release table alone would give
     assert got[15] == 3 * 96 + 2  # 15 min later each day, the first start included
+
+
+# --- which calls the table counts but no public file holds ----------------------
+
+FROZEN = Path(__file__).parent.parent / "forecasts" / "frozen"
+
+
+def test_record_note():
+    rows = [
+        ("a", T0, "scored"),
+        ("b", T0 + ISP, "scored"),
+        ("c", T0 + 2 * ISP, None),
+        ("d", T0 - timedelta(days=20), None),
+    ]
+    now = T0 + timedelta(hours=1)
+    assert scorecard.record_note(rows, {"a"}, now) == (
+        "Of 2 scored calls in the table, 1 is frozen in the database but not yet in"
+        " a stamped file. 1 frozen call is waiting for a first print; 1 frozen call"
+        " has had none recorded for over 14 days and will not be scored."
+    )
+
+
+def test_record_note_uses_the_plural_when_the_number_is_not_one():
+    rows = [
+        ("a", T0, "scored"),
+        ("b", T0 + ISP, "scored"),
+        ("c", T0 + 2 * ISP, None),
+        ("e", T0 + 3 * ISP, "print_missing"),  # any status but scored is unscored
+        ("d", T0 - timedelta(days=20), None),
+        ("f", T0 - timedelta(days=30), None),
+    ]
+    now = T0 + timedelta(hours=1)
+    assert scorecard.record_note(rows, set(), now) == (
+        "Of 2 scored calls in the table, 2 are frozen in the database but not yet in"
+        " a stamped file. 2 frozen calls are waiting for a first print; 2 frozen"
+        " calls have had none recorded for over 14 days and will not be scored."
+    )
+    assert scorecard.record_note([], set(), now).startswith(
+        "Of 0 scored calls in the table, 0 are frozen"
+    )
+
+
+def test_the_stamped_hashes_are_the_published_rows():
+    hashes = scorecard.stamped_hashes(FROZEN)
+    assert len(hashes) == 12 + 204 + 105  # 28, 29 and 30 Oct
+    first = json.loads((FROZEN / "dk1-2026-10-28.json").read_text())[0]["sha256"]
+    assert first in hashes
+
+
+def test_the_stamped_hashes_ignore_other_files(tmp_path):
+    (tmp_path / "dk1-2026-11-02.json").write_text(json.dumps([{"sha256": "x"}]))
+    (tmp_path / "dk1-2026-11-02.json.sha256").write_text("not a row file\n")
+    (tmp_path / "notes.json").write_text(json.dumps([{"sha256": "y"}]))
+    assert scorecard.stamped_hashes(tmp_path) == {"x"}
+    assert scorecard.stamped_hashes(tmp_path / "missing") == set()
+
+
+def test_the_record_note_sits_inside_the_markers():
+    readme = f"top\n{scorecard.START}\nold\n{scorecard.END}\nbottom\n"
+    note = scorecard.record_note([], set(), T0)
+    block = scorecard.markdown([]) + "\n" + scorecard.footer([], T0) + " " + note + "\n"
+    out = scorecard.replace(readme, block)
+    assert (
+        out.index(scorecard.START) < out.index("Of 0 scored") < out.index(scorecard.END)
+    )
+
+
+def test_status_query_lists_a_frozen_call_with_no_score(db):
+    (release,) = schedule.due_for_freeze(
+        db, datetime(2026, 10, 26, 9, 44, tzinfo=UTC), 15
+    )
+    target = release[1]
+    at = target + timedelta(minutes=1)
+    row = freeze.make_row({"kind": "dk1_isp", "scheduled_at": release[2]}, target, 15, at,
+                          "model", "model", "frozen", {"point": 1.0})  # fmt: skip
+    db.execute("set session_replication_role = replica")
+    freeze.insert(db, release[0], row)
+    db.execute("set session_replication_role = origin")
+    assert db.execute(scorecard.STATUS_QUERY).fetchall() == [
+        (row["sha256"], target, None)
+    ]

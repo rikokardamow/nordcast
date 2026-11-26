@@ -24,9 +24,14 @@ with psycopg.connect(DB_URL) as conn:
         for h, n in scorecard.due_since(conn, now, kind, method).items():
             due[(kind, method, h)] = n
     table = scorecard.lines(rows, due)
+    status_rows = conn.execute(scorecard.STATUS_QUERY).fetchall()
+note = scorecard.record_note(
+    status_rows, scorecard.stamped_hashes("forecasts/frozen"), now
+)
 old = README.read_text()
 new = scorecard.replace(
-    old, scorecard.markdown(table) + "\n" + scorecard.footer(rows, now) + "\n"
+    old,
+    scorecard.markdown(table) + "\n" + scorecard.footer(rows, now) + " " + note + "\n",
 )
 if new != old:
     README.write_text(new)

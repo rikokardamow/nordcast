@@ -22,10 +22,13 @@ is not computed here.
 Standard library only, so it runs in the plain job environment.
 """
 
+import json
 import math
 import random
 import re
 from collections import defaultdict
+from datetime import timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from nordcast import calendar
@@ -44,6 +47,15 @@ QUERY = (
     " join score s using (forecast_id)"
     " where s.status = 'scored' and r.release_kind = 'dk1_isp'"
 )
+
+# Every frozen model and challenger call, scored or not, for `record_note`.
+STATUS_QUERY = (
+    "select f.sha256, r.period_end, s.status"
+    " from forecast f join release r using (release_id)"
+    " left join score s using (forecast_id)"
+    " where r.release_kind = 'dk1_isp' and f.source_kind in ('model', 'challenger')"
+)
+UNSCORED_AFTER = timedelta(days=14)  # `schedule.due_for_score` looks back this far
 
 
 def bootstrap(daily, draws=DRAWS, seed=SEED):
@@ -253,6 +265,40 @@ def footer(rows, now):
         return f"No scored calls yet. {generated}"
     last = max(r[0] for r in rows).astimezone(COPENHAGEN)
     return f"Last scored call: {last:%-d %b %Y %H:%M} Copenhagen time. {generated}"
+
+
+def stamped_hashes(folder):
+    """The row `sha256` of every call in the stamped `dk1-*.json` files of
+    `folder`: what a stranger can check against the published proof."""
+    out = set()
+    for path in Path(folder).glob("dk1-*.json"):
+        out.update(row["sha256"] for row in json.loads(path.read_text()))
+    return out
+
+
+def record_note(status_rows, stamped, now):
+    """Two kinds of call the table hides, said plainly. `status_rows` are
+    STATUS_QUERY's rows (sha256, ISP start, score status or None); `stamped`
+    is `stamped_hashes`. A scored call is counted from the database, so it can
+    sit in no stamped file yet (it was frozen after midnight). A frozen call
+    with no first print is waiting for one for 14 days, the look-back of
+    `schedule.due_for_score`, and after that it is never scored."""
+    scored = [r for r in status_rows if r[2] == "scored"]
+    unstamped = sum(1 for r in scored if r[0] not in stamped)
+    waiting = sum(
+        1 for r in status_rows if r[2] != "scored" and now - r[1] <= UNSCORED_AFTER
+    )
+    lost = sum(
+        1 for r in status_rows if r[2] != "scored" and now - r[1] > UNSCORED_AFTER
+    )
+    return (
+        f"Of {len(scored)} scored calls in the table, {unstamped}"
+        f" {'is' if unstamped == 1 else 'are'} frozen in the database but not yet"
+        f" in a stamped file. {waiting} frozen"
+        f" {'call is' if waiting == 1 else 'calls are'} waiting for a first print;"
+        f" {lost} frozen {'call has' if lost == 1 else 'calls have'} had none"
+        " recorded for over 14 days and will not be scored."
+    )
 
 
 def replace(readme, table_md):

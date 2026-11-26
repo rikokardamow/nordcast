@@ -12,3 +12,4 @@ One line each. Numbers refer to `IMPROVE.md` (run 01, 21 Nov 2026). Nothing here
 - **I-15** A licence for the repo's own code and notes (MIT/Apache-2.0 for code, CC BY 4.0 for notes and figures would match the data); the owner picks.
 - **I-16** Delete the disabled `.github/workflows/*.yml`; CHANGELOG 30 Oct recorded keeping them, so this reverses a decision.
 - From `notes/literature.md`: Nord Pool intraday VWAP for the target and next products as a feature after G1; Chronos-2 with covariates first in the phase-2 council; the validation note should say a 60-day win is a promotion rule, not a seasonal result.
+- **I-19** Write `print_missing` score rows for frozen calls with no first print after N hours, and decide how the test treats them (the schema allows the status; no code writes it). Until then the readme note counts them as "had none recorded for over 14 days".
