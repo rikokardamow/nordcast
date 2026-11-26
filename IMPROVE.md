@@ -424,7 +424,7 @@ The headline's values against ar(1) are −2.0 before and after. The test reads 
 
 **Implement in this run: yes.**
 
-Status: done (this commit, see `git log`). `tests/test_scorecard.py::test_a_challenger_is_not_scored_before_its_first_call` failed before the change with the "today" value (2.0) and passes after with the hand-worked 4.0, 2.0, 0.1 and 1.5; the headline's −2.0 is unchanged. Checks: 582 passed, 12 skipped; ruff check clean; ruff format 179 files formatted. The problem was real as described.
+Status: done in 5eec655. `tests/test_scorecard.py::test_a_challenger_is_not_scored_before_its_first_call` failed before the change with the "today" value (2.0) and passes after with the hand-worked 4.0, 2.0, 0.1 and 1.5; the headline's −2.0 is unchanged. Checks: 582 passed, 12 skipped; ruff check clean; ruff format 179 files formatted. The problem was real as described.
 
 #### I-18 The on-time share's denominator stops where the release calendar stops
 
