@@ -15,6 +15,10 @@ for the pinball difference against persistence (`dm`) and a Kupiec p-value for
 the q10-q90 coverage against its 80 % level (`kupiec`). The pass rule is the
 bootstrap interval, as pre-registered.
 
+The running numbers count from each method's first call. The pre-registered
+window, which opens on a challenger's first full day, belongs to the test and
+is not computed here.
+
 Standard library only, so it runs in the plain job environment.
 """
 
@@ -128,6 +132,11 @@ def _dm_series(bar, method):
     ]
 
 
+def _from(losses, start):
+    """`losses` without the ISPs before `start`."""
+    return {isp: v for isp, v in losses.items() if isp >= start}
+
+
 def _p(test):
     return None if test is None else test[1]
 
@@ -168,17 +177,22 @@ def lines(rows, due):
             hits = [v[2] for v in got.values() if v[2] is not None]
             cov = [v[3] for v in got.values() if v[3] is not None]
             n_due = due.get((*keys[label], h), due.get(h))
+            start = min(got)  # running numbers count from the method's first call
+            bar_m = _from(bar, start)
+            bar_brier_m = _from(bar_brier, start)
+            ar1_m = _from(ar1, start)
+            clim_m = _from(clim, start)
             out.append(
                 {
                     "horizon": h,
                     "method": label,
                     "calls": len(got),
                     "direction_hit": sum(hits) / len(hits) if hits else None,
-                    "skill": skill(bar, pinball),
-                    "dm_p": _p(dm(_dm_series(bar, pinball))),
-                    "pinball_vs_ar1": skill(ar1, pinball, fill=bar),
-                    "brier_vs_persistence": skill(bar_brier, brier),
-                    "brier_vs_climatology": skill(clim, brier, fill=bar_brier),
+                    "skill": skill(bar_m, pinball),
+                    "dm_p": _p(dm(_dm_series(bar_m, pinball))),
+                    "pinball_vs_ar1": skill(ar1_m, pinball, fill=bar_m),
+                    "brier_vs_persistence": skill(bar_brier_m, brier),
+                    "brier_vs_climatology": skill(clim_m, brier, fill=bar_brier_m),
                     "coverage": sum(cov) / len(cov) if cov else None,
                     "coverage_p": _p(kupiec([bool(c) for c in cov])),
                     "on_time": len(got) / n_due if n_due else None,

@@ -240,3 +240,28 @@ def test_the_footer_sits_inside_the_markers():
         < out.index("Table generated")
         < out.index(scorecard.END)
     )
+
+
+def test_a_challenger_is_not_scored_before_its_first_call():
+    a = T0 + timedelta(hours=10)  # 2 Nov, Copenhagen
+    b = a + timedelta(days=1)
+    rows = []
+    for isp in (a, b):
+        rows += [
+            (isp, 15, "baseline", "persistence", 10.0, 2.0, True, True),
+            (isp, 15, "baseline", "persistence_ar1", 8.0, 0.5, True, True),
+            (isp, 15, "baseline", "direction_climatology", None, 0.6, False, None),
+            (isp, 15, "model", "model", 10.0, 2.0, True, True),
+        ]
+    rows.append((b, 15, "challenger", "lightgbm_v1", 6.0, 0.5, True, True))
+    by = {r["method"]: r for r in scorecard.lines(rows, {15: 2})}
+    c = by["lightgbm_v1 (challenger)"]
+    # Only b counts: the day before the challenger's first call is not a miss.
+    assert c["skill"][0] == pytest.approx(4.0)  # 10 - 6
+    assert c["pinball_vs_ar1"][0] == pytest.approx(2.0)  # 8 - 6
+    assert c["brier_vs_climatology"][0] == pytest.approx(0.1)  # 0.6 - 0.5
+    assert c["brier_vs_persistence"][0] == pytest.approx(1.5)  # 2.0 - 0.5
+    # The headline starts at the bar's own first ISP, so nothing moves for it.
+    h = by["headline"]
+    assert h["skill"][0] == 0
+    assert h["pinball_vs_ar1"][0] == pytest.approx(-2.0)  # 8 - 10
