@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nordcast import calendar, freeze, schedule, scorecard
+from nordcast import calendar, freeze, schedule, scorecard, store
 from nordcast.calendar import COPENHAGEN
 
 T0 = datetime(2026, 11, 2, 0, tzinfo=UTC)
@@ -456,3 +456,172 @@ def test_the_detail_page_has_the_table_and_the_footer():
     assert page.startswith("# Scorecard detail")
     assert "| 15 min | headline | 08–12 |" in page
     assert scorecard.footer(rows, now) in page
+
+
+# --- the pre-registered traded number: 10 MW hold-into-imbalance ------------------
+
+NOON = datetime(2026, 11, 2, 12, tzinfo=COPENHAGEN)  # a day with 96 ISPs, UTC+1
+
+
+def _call(direction, imb, da, isp=NOON, h=15, label="headline", behind=0):
+    steps = None if behind is None else {15: 4, 30: 5, 60: 7}[h] + behind
+    return (isp, h, label, direction, steps, imb, da)
+
+
+def test_hold_pnl_hand_worked():
+    def one(*a, **k):
+        return scorecard.hold_pnl([_call(*a, **k)])[(15, "headline")]
+
+    # up 10 MW, imbalance 150 vs day-ahead 50: 10 x 0.25 x 100 = 250; slippage
+    # 10 x 0.25 x 2 = 5; net 245
+    r = one("up", 150, 50)
+    assert (r["gross_eur"], r["net_eur"], r["positioned"]) == (250.0, 245.0, 1)
+    assert (r["isps"], r["no_price"], r["limit_days"]) == (1, 0, 0)
+    assert r["net_per_positioned"] == 245.0
+    # down: -10 x 0.25 x 100 = -250 gross, -255 net
+    r = one("down", 150, 50)
+    assert (r["gross_eur"], r["net_eur"]) == (-250.0, -255.0)
+    # none: nothing, not positioned
+    r = one("none", 150, 50)
+    assert (r["gross_eur"], r["net_eur"], r["positioned"], r["isps"]) == (
+        0.0,
+        0.0,
+        0,
+        1,
+    )
+    assert r["net_per_positioned"] is None
+    # one ISP behind: 2.5 MW, gross 2.5 x 0.25 x 100 = 62.5, cost 1.25, net 61.25
+    r = one("up", 150, 50, behind=1)
+    assert (r["gross_eur"], r["net_eur"]) == (62.5, 61.25)
+    # two ISPs behind: flat
+    r = one("up", 150, 50, behind=2)
+    assert (r["gross_eur"], r["net_eur"], r["positioned"]) == (0.0, 0.0, 0)
+    # a call against the spread: 10 x 0.25 x (10 - 50) = -100, net -105
+    r = one("up", 10, 50)
+    assert (r["gross_eur"], r["net_eur"]) == (-100.0, -105.0)
+    # no imbalance price, or no day-ahead price: counted, nothing added
+    for call in (_call("up", None, 50), _call("up", 150, None)):
+        r = scorecard.hold_pnl([call])[(15, "headline")]
+        assert (r["no_price"], r["positioned"], r["net_eur"], r["isps"]) == (
+            1,
+            0,
+            0.0,
+            1,
+        )
+    # the 30 and 60 min horizons have their own usual steps (5 and 7)
+    r = scorecard.hold_pnl([_call("up", 150, 50, h=60, behind=1)])[(60, "headline")]
+    assert r["net_eur"] == 61.25
+    # a call with no known history to count steps from takes no position
+    r = scorecard.hold_pnl([_call("up", 150, 50, behind=None)])[(15, "headline")]
+    assert r["positioned"] == 0
+
+
+def test_hold_pnl_daily_loss_limit():
+    # 25 down calls on one Copenhagen day, imbalance 100 above day-ahead: each
+    # earns -10 x 0.25 x 100 = -250, costs 5, nets -255. After 19 the running
+    # net is -4,845, after 20 it is -5,100 (<= -5,000), so ISPs 21 to 25 are flat.
+    calls = [_call("down", 150, 50, isp=NOON + k * ISP) for k in range(25)]
+    r = scorecard.hold_pnl(calls)[(15, "headline")]
+    assert r["positioned"] == 20 and r["limit_days"] == 1 and r["isps"] == 25
+    assert r["net_eur"] == pytest.approx(-5100.0)
+    assert r["gross_eur"] == pytest.approx(-5000.0)
+    # the next day starts again, and so does another method on the same day
+    calls += [_call("down", 150, 50, isp=NOON + timedelta(days=1))]
+    calls += [_call("down", 150, 50, label="m (challenger)")]
+    got = scorecard.hold_pnl(calls)
+    assert got[(15, "headline")]["positioned"] == 21
+    assert got[(15, "m (challenger)")]["positioned"] == 1
+    # calls handed in out of order are taken in ISP order
+    got = scorecard.hold_pnl(list(reversed(calls)))
+    assert got[(15, "headline")]["positioned"] == 21
+    assert got[(15, "headline")]["net_eur"] == pytest.approx(-5100.0 - 255.0)
+
+
+def test_hold_pnl_constants_are_copies_of_the_replays():
+    pytest.importorskip("pandas")
+    from nordcast import pnl, positions
+    from nordcast.layers import systematic
+
+    assert scorecard.SIZE_MW == positions.SIZE_MW
+    assert scorecard.SLIPPAGE_EUR_MWH == pnl.SLIPPAGE_EUR_MWH
+    assert scorecard.DAILY_LOSS_LIMIT_EUR == pnl.DAILY_LOSS_LIMIT_EUR
+    assert scorecard.USUAL_STEPS == positions.USUAL_STEPS
+    assert scorecard.GUARDRAIL_CAP == systematic.GUARDRAIL_CAP
+
+
+def test_markdown_pnl():
+    empty = scorecard.markdown_pnl({})
+    assert (
+        "| horizon | method | ISPs | positioned | no price | gross EUR | net EUR |"
+        in empty
+    )
+    assert "net EUR per positioned ISP | loss-limit days |" in empty
+    assert "no scored calls yet" in empty
+    table = scorecard.hold_pnl(
+        [_call("up", 150, 50), _call("down", 150, 50, isp=NOON + ISP)]
+    )
+    md = scorecard.markdown_pnl(table)
+    assert "| 15 min | headline | 2 | 2 | 0 | 0 | -10 | -5.00 | 0 |" in md
+
+
+def _obs(series, t, value, published, quality="exact"):
+    return {"series_id": series, "observed_for": t, "value": value,
+            "published_at": published, "vintage_quality": quality}  # fmt: skip
+
+
+def test_pnl_calls_take_prices_from_the_first_print_and_steps_from_the_cutoff(db):
+    from nordcast import baselines
+
+    imb_s, da_s = "energinet.dk1.imbalance_price_eur", "energinet.dk1.da_price_eur"
+    x = datetime(2026, 11, 2, 12, tzinfo=UTC)
+    # the volume series: every ISP from 09:00 to 11:45 published 25 min after it starts
+    obs = [
+        _obs(baselines.TARGET, x - timedelta(hours=3) + k * ISP, 5.0,
+             x - timedelta(hours=3) + k * ISP + timedelta(minutes=25))
+        for k in range(12)
+    ]  # fmt: skip
+    # x: day-ahead the day before, imbalance 150 first printed at 12:35, revised later
+    obs += [
+        _obs(da_s, x, 50.0, x - timedelta(hours=23)),
+        _obs(imb_s, x, 150.0, x + timedelta(minutes=35)),
+        _obs(imb_s, x, 999.0, x + timedelta(hours=2)),
+    ]
+    # x2: the earliest imbalance vintage is an estimated backfill, so no price
+    x2 = x + ISP
+    obs += [_obs(da_s, x2, 50.0, x - timedelta(hours=23)),
+            _obs(imb_s, x2, 80.0, x2 + timedelta(hours=1), "estimated")]  # fmt: skip
+    # x3: no imbalance print at all
+    x3 = x + 2 * ISP
+    obs += [_obs(da_s, x3, 50.0, x - timedelta(hours=23))]
+    store.insert_observations(db, obs)
+
+    def row(isp, kind, method, cutoff_minutes):
+        return (isp, 15, kind, method, "up", x - timedelta(minutes=cutoff_minutes))
+
+    got = scorecard.pnl_calls(
+        db,
+        [
+            row(x, "model", "model", 30),  # last known 11:00: 4 ISPs, usual for 15 min
+            row(x, "challenger", "m1", 40),  # last known 10:45: 5 ISPs, one behind
+            row(x, "challenger", "m2", 60),  # last known 10:30: 6 ISPs, two behind
+            row(x2, "model", "model", 30),
+            row(x3, "model", "model", 30),
+        ],
+    )
+    # x2 and x3 are one and two ISPs later with the same cutoff: 5 and 6 ISPs
+    # from the last known one. No usable imbalance print means no price pair.
+    assert got == [
+        (x, 15, "headline", "up", 4, 150.0, 50.0),
+        (x, 15, "m1 (challenger)", "up", 5, 150.0, 50.0),
+        (x, 15, "m2 (challenger)", "up", 6, 150.0, 50.0),
+        (x2, 15, "headline", "up", 5, None, None),
+        (x3, 15, "headline", "up", 6, None, None),
+    ]
+    # and through hold_pnl: 10 MW earns 250 - 5; one behind: 2.5 MW earns 61.25;
+    # two behind: flat; the two with no price are counted
+    table = scorecard.hold_pnl(got)
+    head = table[(15, "headline")]
+    assert (head["isps"], head["positioned"], head["no_price"]) == (3, 1, 2)
+    assert head["net_eur"] == 245.0
+    assert table[(15, "m1 (challenger)")]["net_eur"] == 61.25
+    assert table[(15, "m2 (challenger)")]["positioned"] == 0

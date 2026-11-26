@@ -27,13 +27,23 @@ with psycopg.connect(DB_URL) as conn:
             due[(kind, method, h)] = n
     table = scorecard.lines(rows, due)
     status_rows = conn.execute(scorecard.STATUS_QUERY).fetchall()
+    pnl = scorecard.hold_pnl(
+        scorecard.pnl_calls(conn, conn.execute(scorecard.PNL_QUERY).fetchall())
+    )
 note = scorecard.record_note(
     status_rows, scorecard.stamped_hashes("forecasts/frozen"), now
 )
 old = README.read_text()
 new = scorecard.replace(
     old,
-    scorecard.markdown(table) + "\n" + scorecard.footer(rows, now) + " " + note + "\n",
+    scorecard.markdown(table)
+    + "\n"
+    + scorecard.markdown_pnl(pnl)
+    + "\n"
+    + scorecard.footer(rows, now)
+    + " "
+    + note
+    + "\n",
 )
 detail = scorecard.detail_page(rows, now)
 if new != old or not DETAIL.exists() or DETAIL.read_text() != detail:

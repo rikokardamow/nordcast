@@ -19,6 +19,11 @@ The running numbers count from each method's first call. The pre-registered
 window, which opens on a challenger's first full day, belongs to the test and
 is not computed here.
 
+The pre-registered traded number (notes/preregistration.md: "10 MW in the
+called direction, settled at the first-print imbalance price vs day-ahead"),
+reported beside the test and never as it: `hold_pnl`, under the limits in
+notes/limits.md. Paper only; no output is a recommendation.
+
 Standard library only, so it runs in the plain job environment.
 """
 
@@ -54,6 +59,27 @@ STATUS_QUERY = (
     " from forecast f join release r using (release_id)"
     " left join score s using (forecast_id)"
     " where r.release_kind = 'dk1_isp' and f.source_kind in ('model', 'challenger')"
+)
+# The traded number's constants are copies of the replay's (pnl.py, positions.py,
+# layers/systematic.py), which need numpy and pandas; a test keeps them equal.
+SIZE_MW = 10.0
+SLIPPAGE_EUR_MWH = 2.0  # a stated assumption: day-ahead bid/offer and imbalance fees
+DAILY_LOSS_LIMIT_EUR = 5000.0  # notes/limits.md
+USUAL_STEPS = {15: 4, 30: 5, 60: 7}  # latest known ISP to target, in ISPs
+GUARDRAIL_CAP = 0.25  # one ISP behind: a quarter of the size
+ISP_HOURS = 0.25
+IMBALANCE_PRICE = "energinet.dk1.imbalance_price_eur"
+DA_PRICE = "energinet.dk1.da_price_eur"
+VOLUME = "energinet.dk1.satisfied_demand"  # baselines.TARGET
+
+# Every scored headline and challenger call, for `pnl_calls`.
+PNL_QUERY = (
+    "select r.period_end, f.horizon_min, f.source_kind, f.method, f.direction,"
+    " f.data_cutoff"
+    " from forecast f join release r using (release_id)"
+    " join score s using (forecast_id)"
+    " where s.status = 'scored' and r.release_kind = 'dk1_isp'"
+    " and f.source_kind in ('model', 'challenger')"
 )
 UNSCORED_AFTER = timedelta(days=14)  # `schedule.due_for_score` looks back this far
 
@@ -313,6 +339,25 @@ def markdown_blocks(table):
     )
 
 
+def markdown_pnl(table):
+    """`hold_pnl`'s table, for the readme beside the scorecard."""
+    head = (
+        "Paper P&L of the pre-registered rule, 10 MW held into imbalance (EUR):\n\n"
+        "| horizon | method | ISPs | positioned | no price | gross EUR | net EUR"
+        " | net EUR per positioned ISP | loss-limit days |\n"
+        "|---|---|---|---|---|---|---|---|---|\n"
+    )
+    if not table:
+        return head + "| – | no scored calls yet | – | – | – | – | – | – | – |\n"
+    return head + "".join(
+        f"| {h} min | {label} | {r['isps']:,} | {r['positioned']:,} |"
+        f" {r['no_price']:,} | {r['gross_eur']:,.0f} | {r['net_eur']:,.0f} |"
+        f" {'–' if r['net_per_positioned'] is None else format(r['net_per_positioned'], ',.2f')} |"
+        f" {r['limit_days']} |\n"
+        for (h, label), r in sorted(table.items())
+    )
+
+
 def detail_page(rows, now):
     """docs/scorecard-detail.md: the readme's scorecard split by 4-hour
     Copenhagen block. Written by jobs/scorecard.py beside the readme."""
@@ -374,6 +419,94 @@ def record_note(status_rows, stamped, now):
         f" {lost} frozen {'call has' if lost == 1 else 'calls have'} had none"
         " recorded for over 14 days and will not be scored."
     )
+
+
+def hold_pnl(calls):
+    """The pre-registered paper P&L, per (horizon, method): hold 10 MW in the
+    called direction for the ISP, bought at day-ahead and settled at the
+    first-print imbalance price, so a long earns 0.25 h x (imbalance - day-ahead)
+    EUR per MW, less slippage on |position| x 0.25 MWh. `calls` are
+    (isp, horizon, label, direction, steps, imbalance, day_ahead), steps being
+    the ISPs from the latest known volume to the target at the freeze.
+
+    The limits of notes/limits.md apply to every ISP, in ISP order within a
+    Copenhagen day, for each method and horizon on its own: a feed one ISP
+    stale caps the position at a quarter of the size and two or more flatten
+    it; once the day's net reaches the loss limit every later ISP that day is
+    flat, and the day counts once in `limit_days`. A call with no price pair
+    earns nothing and is counted in `no_price`; one with no known steps takes
+    no position. Returns {(horizon, label): {isps, positioned, no_price,
+    gross_eur, net_eur, net_per_positioned, limit_days}}."""
+    days = defaultdict(list)
+    for call in calls:
+        isp, h, label = call[:3]
+        days[(h, label, isp.astimezone(COPENHAGEN).date())].append(call)
+    out = {}
+    for (h, label, _), day in sorted(days.items(), key=lambda kv: kv[0][:2]):
+        r = out.setdefault(
+            (h, label),
+            {"isps": 0, "positioned": 0, "no_price": 0, "gross_eur": 0.0,
+             "net_eur": 0.0, "limit_days": 0},
+        )  # fmt: skip
+        running, stopped = 0.0, False
+        for _, _, _, direction, steps, imb, da in sorted(day, key=lambda c: c[0]):
+            r["isps"] += 1
+            if imb is None or da is None:
+                r["no_price"] += 1
+                continue
+            pos = SIZE_MW * {"up": 1, "down": -1}.get(direction, 0)
+            behind = None if steps is None else steps - USUAL_STEPS[h]
+            if behind is None or behind >= 2:
+                pos = 0.0
+            elif behind == 1:
+                pos = max(-GUARDRAIL_CAP * SIZE_MW, min(GUARDRAIL_CAP * SIZE_MW, pos))
+            if stopped or pos == 0:
+                continue
+            gross = pos * ISP_HOURS * (float(imb) - float(da))
+            net = gross - abs(pos) * ISP_HOURS * SLIPPAGE_EUR_MWH
+            r["positioned"] += 1
+            r["gross_eur"] += gross
+            r["net_eur"] += net
+            running += net
+            if running <= -DAILY_LOSS_LIMIT_EUR:
+                stopped = True
+                r["limit_days"] += 1
+    for r in out.values():
+        r["net_per_positioned"] = (
+            r["net_eur"] / r["positioned"] if r["positioned"] else None
+        )
+    return out
+
+
+def pnl_calls(conn, rows):
+    """`hold_pnl`'s calls from PNL_QUERY's rows (ISP, horizon, kind, method,
+    direction, data_cutoff). The imbalance price is the ISP's earliest vintage
+    (an estimated one from the record's start on is no price, as in the score),
+    the day-ahead price is what was known when it printed, and the steps are
+    counted as the freeze counted them: from the latest volume known at the
+    call's `data_cutoff`, within the 3 h before it."""
+    from nordcast import score, store  # not at import: the module is stdlib only
+
+    prices, steps, out = {}, {}, []
+    for isp, h, kind, method, direction, cutoff in rows:
+        label = _label(kind, method)
+        if isp not in prices:
+            first = score.first_print(conn, IMBALANCE_PRICE, isp)
+            prices[isp] = (None, None)
+            if first and not (first[1] == "estimated" and isp >= score.RECORD_START):
+                imb = store.value_asof(conn, IMBALANCE_PRICE, isp, first[0])
+                da = store.value_asof(conn, DA_PRICE, isp, first[0])
+                if imb is not None and da is not None:
+                    prices[isp] = (float(imb), float(da))
+        if (isp, cutoff) not in steps:
+            known = store.history_asof(
+                conn, VOLUME, cutoff - timedelta(hours=3), cutoff, cutoff
+            )
+            steps[(isp, cutoff)] = (
+                round((isp - max(known)) / timedelta(minutes=15)) if known else None
+            )
+        out.append((isp, h, label, direction, steps[(isp, cutoff)], *prices[isp]))
+    return out
 
 
 def replace(readme, table_md):
