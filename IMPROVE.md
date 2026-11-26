@@ -595,6 +595,8 @@ Concrete input: run `main()` once with `stamp.stamp` raising `CalledProcessError
 
 **Implement in this run: yes.**
 
+Status: done in e344c99. The problem was real: `stamp_daily` had no path that revisited a day file with no `.ots` (`unstamped_days` skips existing files and the upgrade loop reads only existing proofs). `restamp_missing(folder, stamp_fn=None)` (the default resolves `stamp.stamp` at call time, so it can be patched) is called in `main()` before the day-writing loop rather than just before the upgrade loop, so a day whose stamp just failed is not retried in the same run against the same dead calendars (a second 90 s timeout); the proofs it makes go into `changed`, so the `Stamp dk1-...` commit message is unchanged. No database is needed for the tests. The real record is unaffected: all three days have proofs. Checks: 609 passed, 12 skipped; ruff check clean; ruff format 180 files formatted.
+
 #### I-24 The verifier does not check one call per slot, or that a row sits in its own day's file
 
 **Why.** The database enforces one call per (release, source_kind, method, horizon) through the constraint `forecast_one_call` (`supabase/migrations/20261028190000_isp_record.sql:99-100`). That is the property that rules out freezing two calls and keeping the better one. The public verifier, which a stranger runs without the database, doesn't check it. `verify.verify_file` checks the hashes, the timing and the proofs per file, but nothing across files (`src/nordcast/verify.py:55-68,90-98,149-153`). It also doesn't check that each row's `data_cutoff` falls on its file's Copenhagen day, which is how `jobs/stamp_daily.day_rows` groups rows (by `frozen_at`; `data_cutoff` is the same moment, give or take milliseconds).
