@@ -576,6 +576,8 @@ Status: done in 6b84887. The problem was real: all four commit calls used the de
 
 **Implement in this run: yes.** These are facts already established in this file, the pause line states no cause, and no number changes.
 
+Status: done in 37e5ec6. The four stale claims are corrected as specified and pinned by four tests in `tests/test_public_claims.py` (the greps return 0). The README pause sentence is dated to the last record facts in this file (last freeze 22:55 UTC on 31 Oct, last stamped day 30 Oct); the owner must delete it at the restart, and the I-09 line in PARKING.md now says so. Checks: 617 passed, 12 skipped; ruff check clean; ruff format 180 files formatted.
+
 #### I-23 A day stamped while the calendars are unreachable never gets a proof
 
 **Why.** `jobs/stamp_daily.write_day` writes the file and its `.sha256` and appends the `.ots` only if `stamp.stamp` succeeds (`jobs/stamp_daily.py:57-59`). `stamp.stamp` returns None on any `OSError` or `SubprocessError` (`src/nordcast/stamp.py:37-41`). The file is then committed. `unstamped_days` skips it from then on because the file exists (`:47`), and the upgrade loop looks only at existing `.ots` files (`:71-73`). So a day whose stamping failed stays without a proof for good, and `verify_record.py` reports it as `missing` every time. No committed day is affected (all three have `.ots`), but this guard matters most at the restart.
