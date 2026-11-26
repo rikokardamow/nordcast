@@ -303,6 +303,8 @@ Effort is for the Sonnet implementer working only from this file. "Rights impact
 
 **Implement in this run: no.** Over the six-item limit for this run; next run, after I-02 lands.
 
+Status (round 2): done in 8d18571, as amended in round 2 (a): the block is the target ISP's Copenhagen hour // 4, over each method's own scored calls (so a challenger starts at its first call). `scorecard.coverage_by_block`, `markdown_blocks` and `detail_page` are tested with synthetic rows (3 days x 16 ISPs per block, 48 a block, covering 100 % in blocks 0-2 and 0 % in 3-5): shares 1.0 and 0.0, and the hand-worked Kupiec p for 48 of 48 is erfc(sqrt(21.42 / 2)) = 3.7e-6, matching scipy. `jobs/scorecard.py` now writes `docs/scorecard-detail.md` and commits it with the readme; the job was not run and the file does not exist yet. The by-regime split is not done (the spec said later). Checks: 596 passed, 12 skipped; ruff check clean; ruff format 179 files formatted.
+
 ### I-13 An always-valid monitor on the challenger window (desk-core `sequential`)
 
 **Problem.** The scorecard shows the running challenger numbers every day during the 60-day window. The pre-registration says no peeking rule is needed because nothing is decided early; but readers do look, and a daily bootstrap interval crossing zero "early" invites commentary. desk-core's mixture SPRT (Q-211) gives a verdict that stays valid under daily looks (null error 2.1 % with daily looks in its simulation).
